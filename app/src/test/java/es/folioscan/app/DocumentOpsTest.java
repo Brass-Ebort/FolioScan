@@ -35,6 +35,25 @@ public class DocumentOpsTest {
         spec.pixelsWide=6000;spec.pixelsHigh=6000;
         try{spec.validate();fail();}catch(IllegalArgumentException expected){}
     }
+    @Test public void imageRotationIsExportedWithoutRotatingPaper()throws Exception {
+        PDFBoxResourceLoader.init(RuntimeEnvironment.getApplication());
+        File dir=Files.createTempDirectory("rotated-output").toFile();File file=new File(dir,"1.jpg");
+        try(InputStream source=getClass().getResourceAsStream("/page.jpg")){Files.copy(source,file.toPath());}
+        byte[] original=Files.readAllBytes(file.toPath());
+        android.graphics.Bitmap decoded=PdfTools.decode(file);int width=decoded.getWidth(),height=decoded.getHeight();decoded.recycle();
+        try {
+            LayoutSpec spec=new LayoutSpec();spec.rotation=90;spec.pixelsWide=200;spec.pixelsHigh=300;
+            DocumentOps.layout(dir,new LayoutSpec[]{spec});
+            try(PDDocument pdf=PDDocument.load(new File(dir,"Documento.pdf"))) {
+                PDPage page=pdf.getPage(0);assertEquals(595,page.getMediaBox().getWidth(),.1);assertEquals(842,page.getMediaBox().getHeight(),.1);
+                var names=page.getResources().getXObjectNames().iterator();assertTrue(names.hasNext());
+                var image=(com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject)page.getResources().getXObject(names.next());
+                assertEquals(height,image.getWidth());assertEquals(width,image.getHeight());
+            }
+            assertArrayEquals(original,Files.readAllBytes(file.toPath()));
+            assertEquals(1,DocumentOps.exportImages(dir).length);
+        }finally{DocumentOps.deleteTree(dir);}
+    }
     @Test public void allLanguagesLoad(){
         for(String language:I18n.CODES){RuntimeEnvironment.getApplication().getSharedPreferences("MainActivity",0).edit().putString("language",language).commit();I18n.load(RuntimeEnvironment.getApplication());assertFalse(I18n.t("Guardar").isEmpty());}
         RuntimeEnvironment.getApplication().getSharedPreferences("MainActivity",0).edit().putString("language","es").commit();I18n.load(RuntimeEnvironment.getApplication());

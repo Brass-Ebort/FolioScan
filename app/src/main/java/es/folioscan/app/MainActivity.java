@@ -21,7 +21,7 @@ import java.io.File;
 import java.util.*;
 
 public class MainActivity extends ComponentActivity {
-  private int INK, ACCENT, PAPER, CARD, MUTED, SOFT;
+  private int INK, ACCENT, PAPER, CARD, MUTED, SOFT, PANEL, LIBRARY;
   private boolean dark;
   private int libraryTab;
   private String appendTarget, appendParent;
@@ -209,7 +209,7 @@ public class MainActivity extends ComponentActivity {
     button.setText(I18n.t(title));
     button.setAllCaps(false);
     button.setTextSize(16);
-    button.setTextColor(primary ? (dark ? Color.BLACK : Color.WHITE) : ACCENT);
+    button.setTextColor(primary ? (dark ? Color.BLACK : Color.WHITE) : INK);
     button.setBackground(background(primary ? ACCENT : SOFT, 16));
     button.setPadding(dp(16), dp(8), dp(16), dp(8));
     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(56));
@@ -224,12 +224,12 @@ public class MainActivity extends ComponentActivity {
   }
 
   private void styleTab(Button button, boolean active, boolean mainNavigation) {
-    int fill = Color.parseColor(active ? (dark ? (mainNavigation ? "#101B2B" : "#102C50") : "#174A86") : (dark ? "#365678" : "#DCEAFF"));
+    int fill = active ? (mainNavigation ? PANEL : LIBRARY) : PAPER;
     // La pestaña principal activa queda abierta por abajo, como una ficha.
     GradientDrawable shape = new GradientDrawable() {
       @Override public void draw(android.graphics.Canvas canvas) {
         super.draw(canvas);
-        if (active && mainNavigation) {
+        if (active) {
           android.graphics.Paint paint = new android.graphics.Paint();
           paint.setColor(fill);
           android.graphics.Rect bounds = getBounds();
@@ -238,9 +238,10 @@ public class MainActivity extends ComponentActivity {
       }
     };
     shape.setColor(fill);
-    shape.setStroke(dp(1), MUTED);
+    shape.setStroke(dp(1), Color.parseColor(dark ? "#456584" : "#B8CBE0"));
+    shape.setCornerRadii(new float[] {dp(10), dp(10), dp(10), dp(10), 0, 0, 0, 0});
     button.setBackground(shape);
-    button.setTextColor(active || dark ? Color.WHITE : INK);
+    button.setTextColor(INK);
     button.setSelected(active);
     button.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
     button.setTextSize(13);
@@ -254,7 +255,9 @@ public class MainActivity extends ComponentActivity {
     PAPER = Color.parseColor(dark ? "#101B2B" : "#F3F7FC");
     CARD = Color.parseColor(dark ? "#1B2D44" : "#FFFFFF");
     MUTED = Color.parseColor(dark ? "#BACCE0" : "#506782");
-    SOFT = Color.parseColor(dark ? "#2D4663" : "#DFEBF8");
+    SOFT = Color.parseColor(dark ? "#365678" : "#DFEBF8");
+    PANEL = Color.parseColor(dark ? "#20364D" : "#EAF1FA");
+    LIBRARY = Color.parseColor(dark ? "#2D4663" : "#FFFFFF");
     scan = null;
     list = null;
     saveTool = null;
@@ -301,6 +304,15 @@ public class MainActivity extends ComponentActivity {
     tabs.addView(scanTab, new LinearLayout.LayoutParams(0, dp(48), 1));
     tabs.addView(pdfTab, new LinearLayout.LayoutParams(0, dp(48), 1));
     body.addView(tabs);
+    // The selected tab and its workspace share one surface, like the PC edition.
+    LinearLayout workspace = new LinearLayout(this);
+    workspace.setOrientation(LinearLayout.VERTICAL);
+    workspace.setPadding(dp(12), dp(4), dp(12), dp(12));
+    GradientDrawable frame = background(PANEL, 0);
+    frame.setStroke(dp(1), Color.parseColor(dark ? "#456584" : "#B8CBE0"));
+    workspace.setBackground(frame);
+    body.addView(workspace, new LinearLayout.LayoutParams(-1, -2));
+    body = workspace;
     // El título respira bajo la navegación, también al cambiar al gestor PDF.
     View tabSpacing = new View(this);
     body.addView(tabSpacing, new LinearLayout.LayoutParams(-1, dp(20)));
@@ -362,6 +374,8 @@ public class MainActivity extends ComponentActivity {
     addLibraryTabs(body);
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
+    list.setBackground(background(LIBRARY, 0));
+    list.setPadding(dp(8), dp(8), dp(8), dp(8));
     body.addView(list);
     setContentView(scroll);
     refresh();
@@ -630,7 +644,7 @@ public class MainActivity extends ComponentActivity {
       message("Espera a que termine la operación actual.");
       return;
     }
-    android.app.Dialog drawer = new android.app.Dialog(this);
+    android.app.Dialog drawer = new android.app.Dialog(this, dark ? R.style.DarkTheme : R.style.AppTheme);
     drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout panel = new LinearLayout(this);
     panel.setOrientation(LinearLayout.VERTICAL);
@@ -648,6 +662,14 @@ public class MainActivity extends ComponentActivity {
             }));
     panel.addView(
         button(
+            "Idioma",
+            false,
+            () -> {
+              drawer.dismiss();
+              chooseLanguage();
+            }));
+    panel.addView(
+        button(
             "Administración de permisos",
             false,
             () -> {
@@ -657,23 +679,9 @@ public class MainActivity extends ComponentActivity {
                       android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                       Uri.parse("package:" + getPackageName())));
             }));
-    panel.addView(
-        button(
-            "¿Cómo funciona?",
-            false,
-            () -> {
-              drawer.dismiss();
-              showInfo();
-            }));
-    panel.addView(
-        button(
-            "Idioma",
-            false,
-            () -> {
-              drawer.dismiss();
-              chooseLanguage();
-            }));
-    panel.addView(button("Licencias y avisos", false, this::showLicenses));
+    panel.addView(button("Escoger carpeta", false, () -> {
+      drawer.dismiss(); setSearchScope(false); authorizeFolder();
+    }));
     panel.addView(button(getPreferences(0).getBoolean("fullDevice", false)
         ? "Usar solo Documentos/FolioScan" : "Analizar todo el dispositivo", false, () -> {
       drawer.dismiss();
@@ -683,9 +691,15 @@ public class MainActivity extends ComponentActivity {
           .setNegativeButton("Cancelar", null)
           .setPositiveButton("Activar", (d,w) -> setSearchScope(true)).show();
     }));
-    panel.addView(button("Autorizar Documentos/FolioScan", false, () -> {
-      drawer.dismiss(); setSearchScope(false); authorizeFolder();
-    }));
+    panel.addView(
+        button(
+            "¿Cómo funciona?",
+            false,
+            () -> {
+              drawer.dismiss();
+              showInfo();
+            }));
+    panel.addView(button("Licencias y avisos", false, this::showLicenses));
     // El contenido puede desplazarse en pantallas pequeñas sin ocultar el pie.
     View spacer = new View(this);
     panel.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1));
@@ -698,14 +712,30 @@ public class MainActivity extends ComponentActivity {
     settingsScroll.setFillViewport(true);
     settingsScroll.addView(panel);
     drawer.setContentView(settingsScroll);
+    // Paint the panel behind system bars, while keeping its content inside safe insets.
+    ViewCompat.setOnApplyWindowInsetsListener(settingsScroll,(view,insets)->{
+      androidx.core.graphics.Insets bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+      panel.setPadding(dp(20)+bars.left,dp(20)+bars.top,dp(20)+bars.right,dp(16)+bars.bottom);
+      return insets;
+    });
     Window window = drawer.getWindow();
     if (window != null) {
-      window.setBackgroundDrawableResource(android.R.color.transparent);
+      window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(CARD));
+      androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false);
+      window.setStatusBarColor(Color.TRANSPARENT);window.setNavigationBarColor(Color.TRANSPARENT);
+      window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      window.setDimAmount(.5f);
+      if(android.os.Build.VERSION.SDK_INT>=29){window.setStatusBarContrastEnforced(false);window.setNavigationBarContrastEnforced(false);}
+      if(android.os.Build.VERSION.SDK_INT>=28){WindowManager.LayoutParams attrs=window.getAttributes();attrs.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;window.setAttributes(attrs);}
+      androidx.core.view.WindowInsetsControllerCompat barsController=new androidx.core.view.WindowInsetsControllerCompat(window,window.getDecorView());
+      barsController.setAppearanceLightStatusBars(!dark);barsController.setAppearanceLightNavigationBars(!dark);
       window.setGravity(Gravity.START | Gravity.TOP);
       window.setLayout(
           Math.min(dp(330), getResources().getDisplayMetrics().widthPixels - dp(32)), -1);
     }
+    drawer.setCanceledOnTouchOutside(true);
     drawer.show();
+    ViewCompat.requestApplyInsets(settingsScroll);
     if (window != null)
       window.setLayout(
           Math.min(dp(330), getResources().getDisplayMetrics().widthPixels - dp(32)), -1);

@@ -68,7 +68,7 @@ def run(report_path):
             core.append_pdf(root / 'a.pdf', [root / 'merged.pdf'])
             assert len(PdfReader(root / 'a.pdf').pages) == 3
             assert len(PdfReader(root / 'a.pdf.recovery').pages) == 1
-            from layout_editor import LayoutEditor
+            from modern_editor import LayoutEditor
             editor=LayoutEditor([str(image)],window)
             editor.output.setCurrentText('PNG')
             core.layout_pdf([image],root/'layout.pdf',editor.specs)

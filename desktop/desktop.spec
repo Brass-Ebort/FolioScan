@@ -6,6 +6,8 @@ a = Analysis(['launcher.py'], pathex=[], binaries=[], datas=[('arrow-dark.png','
 # These DLLs are part of supported Windows releases. Do not bundle unrelated
 # copies found on PATH (e.g. Poppler ICU uses incompatible versioned exports).
 system_dlls={'ucrtbase.dll','icu.dll','icuuc.dll','icuin.dll','icudt78.dll'}
+a.datas += [('spin-plus.svg', str(Path('spin-plus.svg').resolve()), 'DATA'),
+            ('spin-minus.svg', str(Path('spin-minus.svg').resolve()), 'DATA')]
 a.binaries=[entry for entry in a.binaries if PureWindowsPath(entry[0]).name.lower() not in system_dlls
             and not PureWindowsPath(entry[0]).name.lower().startswith('api-ms-win-')
             # Interfaz QWidget raster: no hay widgets OpenGL ni necesidad de Mesa/LLVM.
@@ -21,11 +23,11 @@ runtime = json.loads(Path('../legal/microsoft-runtime-provenance.json').read_tex
 for item in runtime['files']:
     a.binaries.append((item['destination'], str(Path('build/verified-runtime/microsoft') / item['source_name']), 'BINARY'))
 pyz=PYZ(a.pure)
-exe=EXE(pyz,a.scripts,[],exclude_binaries=True,name='FolioScan-0.4.0',
+exe=EXE(pyz,a.scripts,[],exclude_binaries=True,name='FolioScan-0.5.1',
         debug=False,bootloader_ignore_signals=False,strip=False,upx=False,
         console=False,disable_windowed_traceback=False,icon='scanner.png',version='version_info.txt')
-collect=COLLECT(exe,a.binaries,a.datas,strip=False,upx=False,name='FolioScan-0.4.0')
+collect=COLLECT(exe,a.binaries,a.datas,strip=False,upx=False,name='FolioScan-0.5.1')
 # Single movable executable. The onedir build above is retained only for audits.
-portable=EXE(pyz,a.scripts,a.binaries,a.datas,[],name='FolioScan-0.4.0-portable',
+portable=EXE(pyz,a.scripts,a.binaries,a.datas,[],name='FolioScan-0.5.1-portable',
         debug=False,bootloader_ignore_signals=False,strip=False,upx=False,
         console=False,disable_windowed_traceback=False,icon='scanner.png',version='version_info.txt')

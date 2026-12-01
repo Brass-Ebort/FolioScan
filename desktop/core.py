@@ -9,6 +9,10 @@ import zipfile
 import shutil
 import math
 import uuid
+import threading
+
+# PDFium's native API is not thread-safe: preview and export share this lock.
+PDFIUM_LOCK = threading.RLock()
 
 
 # Construye un PDF nuevo, comprueba cambios externos y conserva el original como .recovery antes de reemplazarlo.
@@ -51,7 +55,32 @@ def layout_box(spec, image_size):
     )
 
 
+def paper_polygon(spec):
+    """Clockwise paper corners in the output rectangle; scans rotate independently."""
+    width,height=spec['width'],spec['height']
+    if 'paperBasis' not in spec:return [(0,0),(width,0),(width,height),(0,height)]
+    bw,bh=spec['paperBasis'];angle=math.radians(spec.get('paperRotation',0))
+    c,s=math.cos(angle),math.sin(angle)
+    return [(width/2+x*c-y*s,height/2+x*s+y*c)
+            for x,y in [(-bw/2,-bh/2),(bw/2,-bh/2),(bw/2,bh/2),(-bw/2,bh/2)]]
+
+
 # Genera cada página con sus dimensiones y convierte el eje vertical de pantalla al de PDF.
+@contextmanager
+def layout_source(path, spec):
+    """Rotate a copy of the scan; the original file stays byte-for-byte unchanged."""
+    with normalized_image(path) as image:
+        angle = spec.get('scanRotation', 0) % 360
+        if not angle:
+            yield image
+        else:
+            rotated = image.rotate(-angle, Image.Resampling.BICUBIC, expand=True, fillcolor='white')
+            try:
+                yield rotated
+            finally:
+                rotated.close()
+
+
 def layout_pdf(paths, destination, specs, progress=lambda _: None):
     """Export the exact per-page placement shown by the layout editor."""
     from reportlab.pdfgen.canvas import Canvas
@@ -64,11 +93,14 @@ def layout_pdf(paths, destination, specs, progress=lambda _: None):
         for i, (path, spec) in enumerate(zip(paths, specs)):
             width, height = spec["width"], spec["height"]
             canvas.setPageSize((width, height))
-            with normalized_image(path) as image:
+            with layout_source(path, spec) as image:
                 x, y, w, h = layout_box(spec, image.size)
                 canvas.saveState()
                 clip = canvas.beginPath()
-                clip.rect(0, 0, width, height)
+                corners=paper_polygon(spec)
+                clip.moveTo(corners[0][0],height-corners[0][1])
+                for px,py in corners[1:]:clip.lineTo(px,height-py)
+                clip.close()
                 canvas.clipPath(clip, stroke=0)
                 stream = BytesIO()
                 image.save(stream, "JPEG", quality=95)
@@ -94,7 +126,7 @@ def layout_images(paths, directory, specs, kind="PNG", progress=lambda _: None):
             or width * height > 24000000
         ):
             raise ValueError("Invalid image dimensions")
-        with normalized_image(path) as image:
+        with layout_source(path, spec) as image:
             x, y, w, h = layout_box(spec, image.size)
             sx = width / spec["width"]
             sy = height / spec["height"]
@@ -108,6 +140,13 @@ def layout_images(paths, directory, specs, kind="PNG", progress=lambda _: None):
                 Image.Resampling.BICUBIC,
                 fillcolor="white",
             )
+            if spec.get('paperRotation',0)%90:
+                from PIL import ImageDraw
+                mask=Image.new('L',(width,height),0)
+                ImageDraw.Draw(mask).polygon([(px*sx,py*sy) for px,py in paper_polygon(spec)],fill=255)
+                background=Image.new('RGB',(width,height),'white')
+                background.paste(result,(0,0),mask)
+                result.close();mask.close();result=background
             result.save(
                 target / f"Pagina-{i+1:03}.{kind.lower()}",
                 format="JPEG" if kind == "JPG" else "PNG",
@@ -155,7 +194,7 @@ def import_scan_files(paths, directory, progress=lambda _: None):
         for source in map(Path, paths):
             if source.suffix.lower() == ".pdf":
                 reader(source)  # Rechaza PDF vacíos/protegidos antes de rasterizar.
-                with pdfium.PdfDocument(str(source)) as document:
+                with PDFIUM_LOCK, pdfium.PdfDocument(str(source)) as document:
                     for index in range(len(document)):
                         page = document[index]
                         try:
@@ -254,26 +293,63 @@ def atomic_output(destination, inputs=()):
 
 
 # Abre el PDF y rechaza documentos vacíos o protegidos antes de procesarlos.
-def reader(path):
+def reader(path, allow_restricted=False, password=None):
+    if allow_restricted:
+        # PDFium already ships with the app and supports AES. Decrypt only into memory.
+        try:
+            with PDFIUM_LOCK, pdfium.PdfDocument(str(path), password=password or '') as document:
+                if pdfium.raw.FPDF_GetSecurityHandlerRevision(document) >= 0:
+                    data=BytesIO()
+                    document.save(data, flags=pdfium.raw.FPDF_REMOVE_SECURITY)
+                    data.seek(0)
+                    pdf=PdfReader(data)
+                    if not pdf.pages:raise ValueError('El PDF no contiene páginas.')
+                    return pdf
+        except pdfium.PdfiumError as error:
+            if error.err_code == pdfium.raw.FPDF_ERR_PASSWORD:
+                raise ValueError(f"Contraseña de apertura necesaria: {Path(path).name}") from None
+            raise
     pdf = PdfReader(path)
     if pdf.is_encrypted:
-        raise ValueError("El PDF está protegido. Utiliza una copia sin contraseña.")
+        if not allow_restricted:
+            raise ValueError(f"El PDF está protegido: {Path(path).name}")
+        if not pdf.decrypt(password or ''):
+            raise ValueError(f"Contraseña de apertura necesaria: {Path(path).name}")
     if not pdf.pages:
         raise ValueError("El PDF no contiene páginas.")
     return pdf
 
 
 # Concatena páginas conservando texto y recursos del PDF, sin convertirlo en fotografías.
-def merge_pdfs(paths, destination, progress=lambda _: None):
+def inspect_pdf_access(paths, passwords=None):
+    """Report every affected input; never write files or attempt password guessing."""
+    result=[]
+    for path in paths:
+        try:
+            with PDFIUM_LOCK, pdfium.PdfDocument(str(path),password=(passwords or {}).get(str(path),'')) as pdf:
+                if not len(pdf):raise ValueError('El PDF no contiene páginas.')
+                if pdfium.raw.FPDF_GetSecurityHandlerRevision(pdf)>=0:
+                    result.append(dict(path=str(path),kind='restricted',detail=''))
+        except pdfium.PdfiumError as error:
+            result.append(dict(path=str(path),kind='password' if error.err_code==pdfium.raw.FPDF_ERR_PASSWORD else 'invalid',detail=''))
+        except Exception as error:
+            result.append(dict(path=str(path),kind='invalid',detail=str(error)))
+    return result
+
+
+def merge_pdfs(paths, destination, progress=lambda _: None, allow_restricted=False, passwords=None):
     if len(paths) < 2:
         raise ValueError("Selecciona al menos dos PDF.")
     with atomic_output(destination, paths) as output, PdfWriter() as writer:
         for i, path in enumerate(paths):
-            pdf = reader(path)
-            # Namespaces preserve fields with the same name across different PDFs.
-            if pdf.get_fields():
-                pdf.add_form_topname(f"documento_{i+1}")
-            writer.append(pdf)
+            pdf = reader(path, allow_restricted, (passwords or {}).get(str(path)))
+            try:
+                # Namespaces preserve fields with the same name across different PDFs.
+                if pdf.get_fields():
+                    pdf.add_form_topname(f"documento_{i+1}")
+                writer.append(pdf)
+            finally:
+                pdf.close()
             progress(f"Uniendo archivo {i+1} de {len(paths)}")
         writer.write(output)
     return str(destination)
@@ -303,7 +379,7 @@ def pdf_to_images(path, destination, progress=lambda _: None):
     reader(path)  # Explicit unsupported-password error before any output is written.
     with atomic_output(destination, [path]) as output, zipfile.ZipFile(
         output, "w", zipfile.ZIP_DEFLATED
-    ) as archive, pdfium.PdfDocument(path) as pdf:
+    ) as archive, PDFIUM_LOCK, pdfium.PdfDocument(path) as pdf:
         for i in range(len(pdf)):
             page = pdf[i]
             try:
@@ -466,4 +542,24 @@ def rectify_image(path, destination, corners, mode="Color"):
         )
     with Image.fromarray(result) as image:
         image.save(destination, "JPEG", quality=95)
+    return str(destination)
+
+
+def batch_pdf_zip(paths, destination, render=False, progress=lambda _: None):
+    """Keep every selected PDF in its own ZIP directory; publish only a complete batch."""
+    import tempfile
+    paths=list(paths)
+    operation=pdf_to_images if render else split_pdf
+    if len(paths)==1:return operation(paths[0],destination,progress)
+    with atomic_output(destination,paths) as output, tempfile.TemporaryDirectory() as temporary, zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
+        for index,path in enumerate(paths,1):
+            intermediate=Path(temporary)/'document.zip'
+            operation(path,intermediate,progress)
+            # Indexes prevent collisions, including identical source basenames.
+            folder=f'{index:03d}-{Path(path).stem}'
+            with zipfile.ZipFile(intermediate) as source:
+                for name in source.namelist():
+                    with source.open(name) as incoming, archive.open(folder+'/'+name,'w') as outgoing:
+                        import shutil
+                        shutil.copyfileobj(incoming,outgoing)
     return str(destination)

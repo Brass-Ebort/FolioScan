@@ -67,7 +67,12 @@ public final class DocumentOps {
         LayoutSpec s = specs[i];
         s.validate();
         try (InputStream input = new FileInputStream(sources[i])) {
-          PDImageXObject image = JPEGFactory.createFromStream(pdf, input);
+          PDImageXObject image;
+          if(s.rotation==0) image=JPEGFactory.createFromStream(pdf,input);
+          else {
+            Bitmap rotated=s.rotateBitmap(PdfTools.decode(sources[i]));
+            try {image=JPEGFactory.createFromImage(pdf,rotated,.95f);} finally {rotated.recycle();}
+          }
           float[] box = s.box(image.getWidth(), image.getHeight());
           PDPage page = new PDPage(new PDRectangle(s.width, s.height));
           pdf.addPage(page);
@@ -79,7 +84,7 @@ public final class DocumentOps {
         }
         // Image output uses the same geometry as PDF and the live preview.
         {
-          Bitmap input = PdfTools.decode(sources[i]);
+          Bitmap input = s.rotateBitmap(PdfTools.decode(sources[i]));
           Bitmap output = Bitmap.createBitmap(s.pixelsWide, s.pixelsHigh, Bitmap.Config.ARGB_8888);
           try {
             Canvas canvas = new Canvas(output);

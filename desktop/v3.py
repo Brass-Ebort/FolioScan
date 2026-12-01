@@ -31,7 +31,10 @@ from PySide6.QtWidgets import (
     QSplitter,
 )
 from app import Window, Worker
-from layout_editor import LayoutEditor
+from modern_editor import LayoutEditor
+from expressive import CleanCombo as QComboBox
+from document_preview import DocumentPreview
+from version import VERSION
 import core
 import i18n
 from drop_files import FileDropFilter, IMAGE_EXTENSIONS
@@ -101,6 +104,7 @@ class WindowV3(Window):
     # Construye los controles de captura, previsualización y edición del escáner.
     def scanner_tab(self):
         widget = QWidget()
+        widget.setObjectName("workspace")
         layout = QVBoxLayout(widget)
         hero = self.label("Del papel a tu bolsillo.", "hero")
         hero.setWordWrap(False)
@@ -117,7 +121,7 @@ class WindowV3(Window):
         left = QWidget()
         column = QVBoxLayout(left)
         self.scan_files = self.file_list()
-        self.scan_files.setMinimumHeight(100)
+        self.scan_files.setMinimumHeight(80)
         self.scan_files.currentItemChanged.connect(self.preview_scan)
         self.scan_files.itemDoubleClicked.connect(lambda _: self.crop())
         column.addWidget(self.scan_files)
@@ -130,12 +134,16 @@ class WindowV3(Window):
         self.preview = QLabel("Selecciona una página para verla")
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setObjectName("preview")
-        self.preview.setMinimumSize(260, 180)
+        self.preview.setMinimumSize(220, 150)
+        from PySide6.QtWidgets import QSizePolicy
+        self.preview.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         split.addWidget(self.preview)
         layout.addWidget(split, 2)
         layout.addWidget(self.label("Mis documentos"))
         self.library_tabs = QTabWidget()
+        self.library_tabs.setObjectName("library")
         self.internal_files = QListWidget()
+        self.internal_files.setMinimumHeight(70)
         self.device_files = QListWidget()
         self.internal_files.itemDoubleClicked.connect(
             lambda item: self.library_menu(item, True)
@@ -147,6 +155,7 @@ class WindowV3(Window):
             (self.internal_files, True),
             (self.device_files, False),
         ]:
+            listing.setObjectName("libraryList")
             listing.setContextMenuPolicy(Qt.CustomContextMenu)
             listing.customContextMenuRequested.connect(
                 lambda point, w=listing, own=internal: self.library_menu(
@@ -169,6 +178,7 @@ class WindowV3(Window):
     # Construye el gestor de PDF y conecta las cuatro operaciones disponibles.
     def pdf_tab(self):
         widget = QWidget()
+        widget.setObjectName("workspace")
         layout = QVBoxLayout(widget)
         self.operation = QComboBox()
         self.operation.addItems(
@@ -201,10 +211,69 @@ class WindowV3(Window):
         self.pdf_format_label.hide()
         layout.addLayout(row)
         self.tool_files = self.file_list()
-        layout.addWidget(self.tool_files, 1)
+        self.pdf_preview = DocumentPreview()
+        self.tool_files.currentItemChanged.connect(lambda item, previous:
+            self.pdf_preview.select(item.data(Qt.UserRole) if item else None))
+        self.pdf_split = QSplitter()
+        self.pdf_split.setChildrenCollapsible(False)
+        self.pdf_split.addWidget(self.tool_files)
+        self.pdf_split.addWidget(self.pdf_preview)
+        self.pdf_split.setSizes([400,400])
+        layout.addWidget(self.pdf_split, 1)
         layout.addLayout(self.list_controls(self.tool_files))
         layout.addWidget(self.button("Procesar", self.process_tools, True))
         return widget
+
+    def process_tools(self):
+        if self.operation.currentIndex() != 0:
+            return super().process_tools()
+        paths = self.paths(self.tool_files)
+        if len(paths) < 2:
+            return super().process_tools()
+        self.check_merge(paths, {})
+
+    def check_merge(self, paths, passwords):
+        findings = []
+        def inspect(progress):
+            findings.extend(core.inspect_pdf_access(paths, passwords))
+            return ""
+        def inspected(_):
+            self.confirm_merge_access(paths, findings, passwords)
+        self.run_job(inspect, inspected)
+
+    def confirm_merge_access(self, paths, findings, passwords):
+        from PySide6.QtWidgets import QLineEdit
+        if findings:
+            dialog = QMessageBox(self)
+            dialog.setWindowTitle(i18n.tr("Revisa los archivos"))
+            labels = {'restricted': i18n.tr('Se puede abrir sin contraseña'),
+                      'password': i18n.tr('Necesita contraseña de apertura'),
+                      'invalid': i18n.tr('Archivo no válido')}
+            dialog.setText(i18n.tr('Documentos que requieren atención'))
+            summary="\n".join(Path(f['path']).name+" — "+labels[f['kind']] for f in findings[:8])
+            if len(findings)>8:summary+=f"\n… (+{len(findings)-8})"
+            dialog.setInformativeText(summary)
+            dialog.setDetailedText("\n".join(f['path']+("\n"+f['detail'] if f['detail'] else '') for f in findings))
+            dialog.addButton(QMessageBox.Cancel)
+            invalid = any(f['kind']=='invalid' for f in findings)
+            locked = [f for f in findings if f['kind']=='password']
+            proceed = dialog.addButton(i18n.tr('Unir de todas formas'), QMessageBox.AcceptRole) if not invalid and not locked else None
+            unlock = dialog.addButton(i18n.tr('Introducir contraseñas'), QMessageBox.ActionRole) if locked and not invalid else None
+            dialog.exec()
+            if unlock is not None and dialog.clickedButton() is unlock:
+                for finding in locked:
+                    password, accepted = QInputDialog.getText(self, i18n.tr('Contraseña de apertura'),
+                        Path(finding['path']).name, QLineEdit.Password)
+                    if not accepted:return
+                    passwords[finding['path']] = password
+                self.check_merge(paths, passwords)
+                return
+            if proceed is None or dialog.clickedButton() is not proceed:return
+        target = self.destination(i18n.tr('Guardar resultado: elige la carpeta de destino'), '.pdf')
+        if not target:return
+        # Passwords live only in this operation's closure, never settings or logs.
+        self.run_job(lambda progress: core.merge_pdfs(paths, target, progress,
+            allow_restricted=True, passwords=passwords), self.merge_completed)
 
     # Vacía la selección anterior para no mezclar tipos de archivo entre operaciones.
     def operation_changed(self):
@@ -240,21 +309,31 @@ class WindowV3(Window):
             path.suffix.lower() in IMAGE_EXTENSIONS | {".pdf"} for path in paths
         )
 
+    def add_tools(self):
+        images=self.operation.currentIndex()==3
+        file_filter="Imágenes (*.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff)" if images else "PDF (*.pdf)"
+        paths,_=QFileDialog.getOpenFileNames(self,i18n.tr("Seleccionar archivos"),"",file_filter)
+        self.receive_tool_files([Path(path) for path in paths])
+
+    def merge_completed(self, target):
+        self.completed(target)
+        if self.settings.value("openMergedPdf",False,type=bool):
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(target).resolve()))):
+                QMessageBox.warning(self,i18n.tr("Abrir PDF"),i18n.tr("No se pudo abrir el PDF guardado."))
+
     def accept_tool_drop(self, paths):
         if self.worker and self.worker.isRunning():
             return False
         index = self.operation.currentIndex()
         extensions = IMAGE_EXTENSIONS if index == 3 else {".pdf"}
-        return all(path.suffix.lower() in extensions for path in paths) and (
-            index not in (1, 2) or len(paths) == 1
-        )
+        return bool(paths) and all(path.is_file() and path.suffix.lower() in extensions for path in paths)
 
     def receive_tool_files(self, paths):
-        # Separar/renderizar admite un PDF; unir e imágenes→PDF acumulan archivos.
+        # All operations accumulate multiple inputs, restricted to their supported type.
         if not self.accept_tool_drop(paths):
             return
-        if self.operation.currentIndex() in (1, 2):
-            self.tool_files.clear()
         for path in paths:
             self.add_item(self.tool_files, path)
 
@@ -622,6 +701,12 @@ class WindowV3(Window):
             lambda: os.startfile("ms-settings:privacy-webcam"),
         )
         menu.addAction(i18n.tr("Idioma"), self.choose_language)
+        auto_open=menu.addAction(i18n.tr("Abrir PDF después de unir"))
+        auto_open.setCheckable(True)
+        auto_open.setChecked(self.settings.value("openMergedPdf",False,type=bool))
+        def remember(enabled):
+            self.settings.setValue("openMergedPdf",enabled);self.settings.sync()
+        auto_open.toggled.connect(remember)
         menu.addAction(i18n.tr("¿Cómo funciona?"), self.help)
         menu.addSeparator()
         menu.addAction(i18n.tr("Información adicional"), self.additional_info)
@@ -634,7 +719,7 @@ class WindowV3(Window):
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(16)
-        layout.addWidget(QLabel("FolioScan · v0.4.0"))
+        layout.addWidget(QLabel("FolioScan · v" + VERSION))
         layout.addWidget(QLabel(i18n.tr("Gracias por descargar la aplicación.")))
         link = QLabel('<a href="https://github.com/Brass-Ebort">github.com/Brass-Ebort</a>')
         link.setOpenExternalLinks(True)
@@ -689,7 +774,7 @@ class WindowV3(Window):
 
     # Impide cerrar durante una escritura y conserva preferencias y sesión.
     def closeEvent(self, event):
-        if self.worker and self.worker.isRunning():
+        if (self.worker and self.worker.isRunning()) or self.pdf_preview.running():
             event.ignore()
             return
         self.persist_session()

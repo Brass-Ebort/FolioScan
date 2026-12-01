@@ -1,3 +1,9 @@
+# Entrega 0.5.1 — 1 de diciembre de 2026
+
+Windows y Android están numerados como 0.5.1. Android usa versionCode 11 y conserva la firma de publicación. La evidencia actual está en legal/android-signature.json, android-ui-preview.json, windows-ui-preview.json, windows-functional-check.json y windows-portable-loader.json. Se conservan las limitaciones de verificación visual en el teléfono y en la barra de tareas del equipo del usuario. Los informes de seguridad tienen su propia fecha y no equivalen a una nueva auditoría completa en esta revisión.
+
+## Informe histórico de la base 0.4.0
+
 # FolioScan 0.4.0 — EXE portable autónomo — 20/11/2026
 
 Windows se entrega como **FolioScan-0.4.0.exe**, un único archivo que se puede copiar y ejecutar sin instalar Python ni Visual C++. El ZIP contiene ese mismo EXE e instrucciones. Las dependencias se extraen a una carpeta temporal privada durante la ejecución. Datos se crea junto al EXE: solo es necesario copiarla si se quieren conservar documentos y preferencias. Bibliotecas es opcional y permite reemplazos LGPL compatibles.

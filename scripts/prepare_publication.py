@@ -1,9 +1,11 @@
 """Prepare review candidates without modifying historical releases or publishing online."""
 from pathlib import Path
-import hashlib,json,re,shutil,zipfile
+import hashlib,json,re,shutil,zipfile,runpy
 root=Path(__file__).resolve().parents[1]
 project=root.parents[1] if root.name=='codigo actual' else root
 version=re.search(r"versionName '([^']+)'",(root/'app/build.gradle').read_text('utf-8'))[1]
+if (root/'desktop/version.py').exists():
+    assert runpy.run_path(str(root/'desktop/version.py'))['VERSION']==version, 'PC preview differs from Android: use scripts/package_pc_preview.py.'
 output=project/f'PUBLICAR_FOLIOSCAN_V{version}'
 output.mkdir(exist_ok=True)
 windows=root/f'desktop/dist/FolioScan-{version}'
@@ -61,13 +63,13 @@ top=['.gitignore','LICENSE','NOTICE','README.md','THIRD_PARTY.md','AVISO_QT_LGPL
      'INFORME_FINAL_PUBLICACION.md','INSTRUCCIONES_GITHUB.md','CONTRIBUTING.md','CHANGELOG.md',
      'build.gradle','settings.gradle','gradle.properties','Compilar.ps1','gradlew','gradlew.bat']
 entries={name:root/name for name in top}
-for directory in ['app/src','gradle','shared','docs','legal','scripts','desktop/licenses']:
+for directory in ['app/src','gradle','shared','docs','legal','scripts','desktop/licenses','desktop/fixtures']:
     for p in (root/directory).rglob('*'):
         if p.is_file() and '__pycache__' not in p.parts:
             entries[p.relative_to(root).as_posix()]=p
 entries['app/build.gradle']=root/'app/build.gradle'
 for p in (root/'desktop').iterdir():
-    if p.is_file() and p.suffix.lower() in ['.py','.png','.spec','.ps1','.cmd','.tsv','.txt']:
+    if p.is_file() and p.suffix.lower() in ['.py','.png','.svg','.spec','.ps1','.cmd','.tsv','.txt']:
         entries[p.relative_to(root).as_posix()]=p
 # Never publish caches, real documents, credentials or build output as source.
 assert not any(any(x in name.split('/') for x in ['Datos','.venv','.gradle']) for name in entries)

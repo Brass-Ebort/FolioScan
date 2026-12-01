@@ -24,12 +24,24 @@ public final class LayoutDialog extends Dialog {
   private final Activity activity;
 
   public LayoutDialog(Activity a, File dir, Consumer<LayoutSpec[]> callback) {
-    super(a);
+    super(a, a.getPreferences(0).getBoolean("dark",(a.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES) ? R.style.DarkTheme : R.style.AppTheme);
+    requestWindowFeature(Window.FEATURE_NO_TITLE);
     activity = a;
     files = ScanModel.images(dir);
     saved = callback;
     pages = new LayoutSpec[files.length];
     for (int i = 0; i < pages.length; i++) pages[i] = new LayoutSpec();
+  }
+
+  private int dp(int value) {return Math.round(value*activity.getResources().getDisplayMetrics().density);}
+  private LinearLayout column() {LinearLayout v=new LinearLayout(activity);v.setOrientation(LinearLayout.VERTICAL);return v;}
+  private void requestSafeWindow() {
+    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
+    getWindow().setStatusBarColor(Color.TRANSPARENT);getWindow().setNavigationBarColor(Color.TRANSPARENT);
+  }
+  private void rotateImage(int degrees) {
+    try {readFields();pages[index].rotation=(pages[index].rotation+degrees+360)%360;loadPage();}
+    catch(Exception e){invalid();}
   }
 
   private TextView label(String text) {
@@ -58,78 +70,75 @@ public final class LayoutDialog extends Dialog {
   // Restaura preferencias, registra resultados del sistema y construye la interfaz.
   protected void onCreate(Bundle state) {
     super.onCreate(state);
-    setTitle(I18n.t("Preparar salida"));
-    LinearLayout body = new LinearLayout(activity);
-    body.setOrientation(LinearLayout.VERTICAL);
-    body.setPadding(12, 12, 12, 12);
-    ScrollView scroll = new ScrollView(activity);
-    scroll.addView(body);
-    setContentView(scroll);
+    getWindow().setTitle(I18n.t("Preparar salida"));
+    requestSafeWindow();
+    LinearLayout body = column();
+    body.setPadding(dp(12), dp(8), dp(12), dp(8));
+    setContentView(body);
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(body,(view,insets)->{
+      androidx.core.graphics.Insets bars=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() | androidx.core.view.WindowInsetsCompat.Type.ime());
+      view.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;
+    });
     LinearLayout nav = new LinearLayout(activity);
-    nav.addView(button("‹", () -> change(-1)), new LinearLayout.LayoutParams(0, 52, 1));
-    number = label("");
-    nav.addView(number, new LinearLayout.LayoutParams(0, 52, 1));
-    nav.addView(button("›", () -> change(1)), new LinearLayout.LayoutParams(0, 52, 1));
+    nav.addView(button("‹", () -> change(-1)), new LinearLayout.LayoutParams(0, dp(48), 1));
+    number = label(""); number.setGravity(Gravity.CENTER);
+    nav.addView(number, new LinearLayout.LayoutParams(0, dp(48), 1));
+    nav.addView(button("›", () -> change(1)), new LinearLayout.LayoutParams(0, dp(48), 1));
     body.addView(nav);
+    LinearLayout workspace = new LinearLayout(activity);
+    boolean wide = activity.getResources().getConfiguration().screenWidthDp >= 600;
+    workspace.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+    body.addView(workspace, new LinearLayout.LayoutParams(-1, 0, 1));
     preview = new Preview();
-    body.addView(
-        preview,
-        new LinearLayout.LayoutParams(
-            -1, Math.round(240 * activity.getResources().getDisplayMetrics().density)));
-    body.addView(label("Formato de papel"));
+    workspace.addView(preview, wide ? new LinearLayout.LayoutParams(0,-1,1) : new LinearLayout.LayoutParams(-1,0,1));
+    LinearLayout controls = column();
+    workspace.addView(controls, wide ? new LinearLayout.LayoutParams(dp(340),-1) : new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout tabs = new LinearLayout(activity); controls.addView(tabs);
+    ViewFlipper categories = new ViewFlipper(activity); controls.addView(categories);
+    LinearLayout sheet = column(), image = column(), position = column(), export = column();
+    for (LinearLayout pane : new LinearLayout[]{sheet,image,position,export}) categories.addView(pane);
+    String[] titles = {"Hoja","Imagen","Posición","Salida"};
+    Button[] tabButtons = new Button[4];
+    for(int i=0;i<4;i++) {
+      final int selected=i;
+      tabButtons[i]=button(titles[i], () -> {
+        try { readFields(); } catch(Exception e) { invalid(); return; }
+        categories.setDisplayedChild(selected);
+        for(int j=0;j<4;j++) { tabButtons[j].setSelected(j==selected); tabButtons[j].setTypeface(null,j==selected?Typeface.BOLD:Typeface.NORMAL); }
+      });
+      tabButtons[i].setTextSize(12); tabButtons[i].setPadding(0,0,0,0);
+      tabs.addView(tabButtons[i],new LinearLayout.LayoutParams(0,dp(48),1));
+    }
+    tabButtons[0].setSelected(true);tabButtons[0].setTypeface(null,Typeface.BOLD);
+    sheet.addView(label("Formato de papel"));
     String[] formats = new String[PageFormats.NAMES.length + 1];
     System.arraycopy(PageFormats.NAMES, 0, formats, 0, PageFormats.NAMES.length);
     formats[formats.length - 1] = I18n.t("Personalizado");
-    format = select(formats);
-    body.addView(format);
+    format = select(formats); sheet.addView(format);
     LinearLayout dimensions = new LinearLayout(activity);
-    width = field(dimensions, "Ancho (mm)");
-    height = field(dimensions, "Alto (mm)");
-    body.addView(dimensions);
-    body.addView(button("Girar hoja 90°", this::rotateSheet));
-    zoom = slider(body, "Escala", 390);
-    x = slider(body, "Horizontal", 200);
-    y = slider(body, "Vertical", 200);
-    body.addView(
-        button(
-            "Centrar",
-            () -> {
-              pages[index].scale = 1;
-              pages[index].x = pages[index].y = 0;
-              loadControls();
-            }));
-    body.addView(label("Salida"));
-    output = select(new String[] {"PDF", "JPG", "PNG"});
-    body.addView(output);
+    width = field(dimensions, "Ancho (mm)"); height = field(dimensions, "Alto (mm)");
+    sheet.addView(dimensions);sheet.addView(button("Girar hoja 90°", this::rotateSheet));
+    LinearLayout rotation = new LinearLayout(activity);
+    rotation.addView(button("↶ 90°", () -> rotateImage(-90)),new LinearLayout.LayoutParams(0,dp(48),1));
+    rotation.addView(button("↷ 90°", () -> rotateImage(90)),new LinearLayout.LayoutParams(0,dp(48),1));
+    image.addView(label("Girar imagen"));image.addView(rotation);
+    zoom = slider(image,"Escala",390);
+    x = slider(position,"Horizontal",200);y = slider(position,"Vertical",200);
+    position.addView(button("Centrar", () -> { pages[index].x=pages[index].y=0;loadControls(); }));
+    export.addView(label("Salida"));output=select(new String[]{"PDF","JPG","PNG"});export.addView(output);
     LinearLayout pixels = new LinearLayout(activity);
-    pw = field(pixels, "Ancho (px)");
-    ph = field(pixels, "Alto (px)");
-    body.addView(pixels);
-    body.addView(label("Lo que queda fuera de la hoja se recorta."));
-    body.addView(
-        button(
-            "Aplicar a todas",
-            () -> {
-              try {
-                readFields();
-                for (int i = 0; i < pages.length; i++) pages[i] = pages[index].copy();
-              } catch (Exception e) {
-                invalid();
-              }
-            }));
-    body.addView(
-        button(
-            "Guardar",
-            () -> {
-              try {
-                readFields();
-                for (LayoutSpec s : pages) s.validate();
-                saved.accept(pages);
-                dismiss();
-              } catch (Exception e) {
-                invalid();
-              }
-            }));
+    pw=field(pixels,"Ancho (px)");ph=field(pixels,"Alto (px)");export.addView(pixels);
+    export.addView(button("Aplicar a todas", () -> {
+      try {readFields();for(int i=0;i<pages.length;i++) pages[i]=pages[index].copy();}
+      catch(Exception e){invalid();}
+    }));
+    LinearLayout footer = new LinearLayout(activity);
+    footer.addView(button("Cancelar",this::dismiss),new LinearLayout.LayoutParams(0,dp(48),1));
+    footer.addView(button("Guardar", () -> {
+      try {readFields();for(LayoutSpec spec:pages)spec.validate();saved.accept(pages);dismiss();}
+      catch(Exception e){invalid();}
+    }),new LinearLayout.LayoutParams(0,dp(48),1));
+    body.addView(footer);
     format.setOnItemSelectedListener(
         new AdapterView.OnItemSelectedListener() {
           public void onNothingSelected(AdapterView<?> p) {}
@@ -274,7 +283,7 @@ public final class LayoutDialog extends Dialog {
   private void loadPage() {
     try {
       if (bitmap != null) bitmap.recycle();
-      bitmap = PdfTools.decode(files[index]);
+      bitmap = pages[index].rotateBitmap(PdfTools.decode(files[index]));
       loadControls();
     } catch (Exception e) {
       dismiss();

@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 import core
+from expressive import CleanCombo as QComboBox
 
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 
@@ -275,14 +276,15 @@ class Window(QMainWindow):
         self.session = tempfile.TemporaryDirectory(prefix="escaner-")
         self.worker = None
         self.setWindowTitle("FolioScan")
-        self.resize(1120, 820)
-        self.setMinimumSize(880, 680)
+        from expressive import fit_window
+        self.setMinimumSize(680, 540)
+        fit_window(self, 820, 600)
         self.setWindowIcon(QIcon(str(ASSETS / "scanner.png")))
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
-        layout.setContentsMargins(28, 22, 28, 22)
-        layout.setSpacing(16)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
         header = QHBoxLayout()
         logo = QLabel()
         logo.setPixmap(
@@ -319,7 +321,7 @@ class Window(QMainWindow):
     def button(self, title, callback, primary=False):
         result = QPushButton(title)
         result.clicked.connect(callback)
-        result.setMinimumHeight(42)
+        result.setMinimumHeight(34)
         if primary:
             result.setObjectName("primary")
         return result
@@ -660,8 +662,8 @@ class Window(QMainWindow):
             return
         jobs = [
             lambda p: core.merge_pdfs(paths, target, p),
-            lambda p: core.split_pdf(paths[0], target, p),
-            lambda p: core.pdf_to_images(paths[0], target, p),
+            lambda p: core.batch_pdf_zip(paths, target, progress=p),
+            lambda p: core.batch_pdf_zip(paths, target, render=True, progress=p),
             lambda p: core.images_to_pdf(paths, target, fmt, p),
         ]
         self.run_job(jobs[operation])
@@ -728,53 +730,8 @@ class Window(QMainWindow):
 
     # Aplica una paleta coherente a fondos, texto, botones y selección.
     def apply_theme(self):
-        dark = self.settings.value("dark", False, type=bool)
-        bg, card, ink, muted, accent, soft = (
-            ("#101B2B", "#1B2D44", "#F1F6FC", "#BACCE0", "#8EC5FF", "#2D4663")
-            if dark
-            else ("#F3F7FC", "#FFFFFF", "#17334F", "#506782", "#2167B1", "#DFEBF8")
-        )
-        palette = QPalette()
-        palette.setColor(QPalette.Window, QColor(bg))
-        palette.setColor(QPalette.WindowText, QColor(ink))
-        palette.setColor(QPalette.Base, QColor(card))
-        palette.setColor(QPalette.AlternateBase, QColor(soft))
-        palette.setColor(QPalette.Text, QColor(ink))
-        palette.setColor(QPalette.Button, QColor(soft))
-        palette.setColor(QPalette.ButtonText, QColor(ink))
-        palette.setColor(QPalette.Highlight, QColor(accent))
-        palette.setColor(QPalette.Link, QColor(accent))
-        palette.setColor(QPalette.LinkVisited, QColor(accent))
-        palette.setColor(
-            QPalette.HighlightedText, QColor("#101B2B" if dark else "white")
-        )
-        QApplication.instance().setPalette(palette)
-        arrow = (ASSETS / ("arrow-dark.png" if dark else "arrow-light.png")).as_posix()
-        self.setStyleSheet(
-            f"""
-            QWidget {{font-family:'Segoe UI';font-size:14px;color:{ink};}}
-            QMainWindow,QDialog {{background:{bg};}}
-            QLabel#brand {{font-size:15px;font-weight:700;color:{accent};letter-spacing:1px;}}
-            QLabel#hero {{font-size:34px;font-weight:700;}}
-            QLabel#muted {{color:{muted};font-size:13px;}}
-            QLabel#status {{background:{soft};border-radius:10px;padding:12px;}}
-            QLabel#preview {{background:{card};border:1px solid {soft};border-radius:16px;}}
-            QPushButton {{background:{soft};border:0;border-radius:10px;padding:10px 16px;font-weight:600;}}
-            QPushButton:hover {{border:1px solid {accent};}}
-            QPushButton:disabled {{color:{muted};}}
-            QPushButton#primary {{background:{accent};color:{'#101B2B' if dark else '#FFFFFF'};}}
-            QComboBox {{background:{card};border:1px solid {soft};border-radius:8px;padding:10px 36px 10px 12px;min-width:90px;}}
-            QComboBox::drop-down {{subcontrol-origin:padding;subcontrol-position:top right;width:30px;border:0;border-left:1px solid {soft};border-top-right-radius:8px;border-bottom-right-radius:8px;background:{soft};}}
-            QComboBox::down-arrow {{image:url("{arrow}");width:16px;height:16px;}}
-            QComboBox QAbstractItemView {{background:{card};color:{ink};selection-background-color:{soft};border:1px solid {soft};padding:4px;}}
-            QListWidget {{background:{card};border:1px solid {soft};border-radius:12px;padding:8px;}}
-            QListWidget::item {{padding:12px;border-radius:8px;}}
-            QListWidget::item:selected {{background:{soft};color:{ink};}}
-            QTabWidget::pane {{border:1px solid {soft};border-radius:14px;}}
-            QTabBar::tab {{padding:14px 24px;background:{"#365678" if dark else "#DCEAFF"};margin-right:6px;border-top-left-radius:10px;border-top-right-radius:10px;}}
-            QTabBar::tab:selected {{background:{"#102C50" if dark else "#174A86"};color:#FFFFFF;font-weight:700;}}
-        """
-        )
+        from expressive import apply_theme
+        apply_theme(self, ASSETS)
 
     # Muestra instrucciones y límites reales del escaneo y la exportación.
     def help(self):
@@ -817,7 +774,15 @@ def main():
 
         run(sys.argv[sys.argv.index("--self-test") + 1])
         return
+    # Stable identity prevents Windows grouping the portable app under its launcher.
+    if sys.platform == "win32":
+        import ctypes
+        set_id = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID
+        set_id.argtypes = [ctypes.c_wchar_p]
+        set_id.restype = ctypes.c_long
+        set_id("BrassEbort.FolioScan.Desktop")
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(str(ASSETS / "scanner.png")))
     app.setStyle("Fusion")
     app.setApplicationName("FolioScan")
     configure_fonts()

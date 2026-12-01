@@ -1,3 +1,11 @@
+# 0.5.1 — 2026-12-01
+
+Windows: selección múltiple, arrastre acumulativo y filtros de entrada coherentes en las cuatro operaciones. ZIP por documento para separar/renderizar lotes. Apertura automática opcional del PDF unido. Integra el icono global y la identidad de Windows. Android: integra editor por pestañas, giros independientes y nuevo panel lateral; versionCode 11 y firma conservada.
+
+# PC 0.5.0-preview — 2026-11-21
+
+Editor de salida en dos columnas, medidas mm/px/inch sincronizadas, controles numéricos y giros independientes del papel y escaneo. Vista previa del gestor PDF en segundo plano. Estilo azul inspirado en Material Expressive y ventanas adaptadas al espacio disponible. Unión de PDF con listado de archivos protegidos, continuación explícita para restricciones y contraseña de apertura cuando corresponda. PDFium existente admite AES en memoria. Android sin cambios; su adaptación queda pendiente. Fuentes y EXE de prueba separados de 0.4.0.
+
 # 0.4.0 — 2026-11-20
 
 Android y Windows usan la misma numeración. Android: Documentos/FolioScan por defecto mediante SAF, modo de dispositivo completo opcional con aviso, búsqueda cancelable y acotada, tema inicial del sistema y Bouncy Castle 1.87. versionCode 8, misma firma de publicación. Windows conserva funciones y empaquetado autónomo, con metadatos 0.4.0. Fuentes, pruebas e informes actualizados.

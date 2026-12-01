@@ -76,7 +76,7 @@ public class MainActivityTest {
             drawer.dismiss();
         }
     }
-    @Test public void selectedTabIsDarkerInBothThemes() {
+    @Test public void selectedTabMatchesWorkspaceInBothThemes() {
         for(boolean dark:new boolean[]{false,true}){
             RuntimeEnvironment.getApplication().getSharedPreferences("MainActivity",0).edit().putBoolean("dark",dark).putString("language","es").commit();
             try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup()){
@@ -85,8 +85,10 @@ public class MainActivityTest {
                 assertTrue(selected.isSelected());assertFalse(other.isSelected());
                 int a=((android.graphics.drawable.GradientDrawable)selected.getBackground()).getColor().getDefaultColor();
                 int b=((android.graphics.drawable.GradientDrawable)other.getBackground()).getColor().getDefaultColor();
-                assertTrue(androidx.core.graphics.ColorUtils.calculateLuminance(a)<androidx.core.graphics.ColorUtils.calculateLuminance(b));
-                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.WHITE,a)>=4.5);
+                ViewGroup body=(ViewGroup)selected.getParent().getParent();
+                int panel=((android.graphics.drawable.GradientDrawable)body.getChildAt(1).getBackground()).getColor().getDefaultColor();
+                assertEquals(panel,a);assertNotEquals(a,b);
+                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(((TextView)selected).getCurrentTextColor(),a)>=4.5);
                 other.performClick();assertTrue(find(activity.getWindow().getDecorView(),"Gestor de PDF").isSelected());
             }
         }

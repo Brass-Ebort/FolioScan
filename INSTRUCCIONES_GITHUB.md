@@ -1,13 +1,15 @@
-# GitHub — FolioScan 0.4.0
+> Entrega 0.5.1 para Windows y Android. Incluye los ajustes anteriores del editor Android y el panel lateral.
 
-Descomprime FolioScan-V0.4.0-codigo.zip en la carpeta local del repositorio. Su raíz corresponde a la raíz del repositorio; conserva .git. CAMBIOS_REPOSITORIO.txt enumera altas, cambios y retiradas respecto a la entrega pública V3.2. Revisa el diff, crea un commit y sube los cambios con GitHub Desktop o Git. No se ha modificado el repositorio remoto automáticamente.
+# GitHub — FolioScan 0.5.1
 
-Para la Release 0.4.0 adjunta:
+Descomprime FolioScan-0.5.1-codigo.zip en la carpeta local del repositorio. Su raíz corresponde a la raíz del repositorio; conserva .git. CHANGELOG.md resume los cambios de esta entrega. Revisa el diff, crea un commit y sube los cambios con GitHub Desktop o Git. No se ha modificado el repositorio remoto automáticamente.
 
-- FolioScan-0.4.0.apk: firma de publicación conservada, versionCode 8.
-- FolioScan-0.4.0.exe o su ZIP Windows portable: basta el EXE para funcionar; Datos contiene los documentos y preferencias si quieres trasladarlos.
-- FolioScan-V0.4.0-codigo.zip: código, pruebas y documentación actualizados.
-- FolioScan-0.4.0-fuentes-bibliotecas.zip: fuentes oficiales exactas Qt/PySide/Shiboken; debe acompañar la descarga Windows para cumplir la vía de distribución elegida.
+Para la Release 0.5.1 adjunta:
+
+- FolioScan-0.5.1.apk: firma de publicación conservada, versionCode 11.
+- FolioScan-0.5.1.exe o su ZIP Windows portable: basta el EXE para funcionar; Datos contiene los documentos y preferencias si quieres trasladarlos.
+- FolioScan-0.5.1-codigo.zip: código, pruebas y documentación actualizados.
+- FolioScan-0.5.1-fuentes-bibliotecas.zip: fuentes oficiales exactas Qt/PySide/Shiboken; debe acompañar la descarga Windows para cumplir la vía de distribución elegida.
 - SHA256SUMS.txt y avisos/licencias de la carpeta de publicación.
 
 No subas claves, contraseñas, SDK, .venv, cachés ni documentos personales. El ZIP de código no incluye estos archivos. Conserva LICENSE, NOTICE, THIRD_PARTY.md, AVISO_QT_LGPL.md y licencias de terceros. El código propio permite uso no comercial según PolyForm Noncommercial; no debe describirse como licencia OSI.

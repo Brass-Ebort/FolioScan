@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-01",
+  "version": "0.5.1",
+  "versionCode": 11,
+  "tests": 25,
+  "failures": 0,
+  "release_signature_matches_0_4_0": true,
+  "debuggable": false,
+  "apk_sha256": "1d8545371ecfab9743c13087be08d8ab0b01f265358a63fc75072face41736c4",
+  "changes": [
+    "Tabbed layout editor without ScrollView",
+    "Independent image and sheet rotation",
+    "Rotated PDF and raster export preserves source",
+    "Edge-to-edge drawer background with safe content insets",
+    "Reordered settings and Escoger carpeta label"
+  ],
+  "limitations": [
+    "No visual verification on physical phone",
+    "No fold hinge or activity recreation validation"
+  ]
+}

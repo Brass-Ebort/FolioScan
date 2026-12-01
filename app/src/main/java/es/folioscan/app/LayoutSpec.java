@@ -4,11 +4,13 @@ package es.folioscan.app;
 public class LayoutSpec {
   public String format = "A4", output = "PDF";
   public float width = 595, height = 842, scale = 1, x = 0, y = 0;
+  public int rotation;
   public int pixelsWide = 1240, pixelsHigh = 1754;
 
   // Copia los valores de composición para mantener ajustes independientes por página.
   public LayoutSpec copy() {
     LayoutSpec s = new LayoutSpec();
+    s.rotation = rotation;
     s.format = format;
     s.output = output;
     s.width = width;
@@ -19,6 +21,14 @@ public class LayoutSpec {
     s.pixelsWide = pixelsWide;
     s.pixelsHigh = pixelsHigh;
     return s;
+  }
+
+  /** Rotate only a decoded working bitmap; source files remain unchanged. */
+  public android.graphics.Bitmap rotateBitmap(android.graphics.Bitmap bitmap) {
+    if(rotation==0)return bitmap;
+    android.graphics.Matrix matrix=new android.graphics.Matrix();matrix.postRotate(rotation);
+    android.graphics.Bitmap rotated=android.graphics.Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),bitmap.getHeight(),matrix,true);
+    if(rotated!=bitmap)bitmap.recycle();return rotated;
   }
 
   // Calcula el encaje proporcional y aplica escala y desplazamiento sin estirar la imagen.

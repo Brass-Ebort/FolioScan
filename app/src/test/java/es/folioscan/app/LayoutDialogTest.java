@@ -40,6 +40,34 @@ public class LayoutDialogTest {
             dialog.dismiss();
         }finally{DocumentOps.deleteTree(directory);}
     }
+    @Test public void tabsAndImageRotationKeepSheetAndOriginalIndependent()throws Exception {
+        File dir=Files.createTempDirectory("tabbed-editor").toFile();
+        File file=new File(dir,"1.jpg");
+        try(InputStream source=getClass().getResourceAsStream("/page.jpg")){Files.copy(source,file.toPath());}
+        byte[] original=Files.readAllBytes(file.toPath());
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            LayoutDialog dialog=new LayoutDialog(controller.get(),dir,pages->{});dialog.show();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            LayoutSpec spec=((LayoutSpec[])field(dialog,"pages"))[0];float width=spec.width,height=spec.height;
+            Method rotate=LayoutDialog.class.getDeclaredMethod("rotateImage",int.class);rotate.setAccessible(true);
+            android.graphics.Bitmap before=(android.graphics.Bitmap)field(dialog,"bitmap");int w=before.getWidth(),h=before.getHeight();
+            rotate.invoke(dialog,90);
+            android.graphics.Bitmap after=(android.graphics.Bitmap)field(dialog,"bitmap");
+            assertEquals(h,after.getWidth());assertEquals(w,after.getHeight());
+            assertEquals(width,spec.width,.1);assertEquals(height,spec.height,.1);assertEquals(90,spec.copy().rotation);
+            assertArrayEquals(original,Files.readAllBytes(file.toPath()));
+            android.view.View root=dialog.getWindow().getDecorView();
+            assertFalse(containsScroll(root));
+            rotate.invoke(dialog,-90);assertEquals(0,spec.rotation);
+            dialog.dismiss();
+        }finally{DocumentOps.deleteTree(dir);}
+    }
+    private boolean containsScroll(android.view.View view) {
+        if(view instanceof android.widget.ScrollView)return true;
+        if(view instanceof android.view.ViewGroup) {android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)if(containsScroll(group.getChildAt(i)))return true;}
+        return false;
+    }
     private Object field(Object object,String name)throws Exception{Field f=object.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(object);}
     @Test public void editedImageDimensionsSurviveNavigation()throws Exception{
         File directory=Files.createTempDirectory("layout-test").toFile();

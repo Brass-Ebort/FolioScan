@@ -2,7 +2,7 @@
 
 import copy
 from PySide6.QtCore import Qt, QRectF
-from PySide6.QtGui import QPainter, QColor, QPixmap
+from PySide6.QtGui import QPainter, QColor, QPixmap, QPainterPath
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 from i18n import tr
 import core
+from expressive import CleanCombo as QComboBox
 
 
 class PagePreview(QWidget):
@@ -30,7 +31,7 @@ class PagePreview(QWidget):
     # Dibuja la previsualización usando la misma geometría que la exportación.
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#26384D"))
+        painter.fillRect(self.rect(), self.palette().alternateBase())
         s = self.editor.specs[self.editor.index]
         self.factor = min(
             (self.width() - 20) / s["width"], (self.height() - 20) / s["height"]
@@ -40,8 +41,11 @@ class PagePreview(QWidget):
             (self.height() - s["height"] * self.factor) / 2,
         )
         painter.scale(self.factor, self.factor)
-        painter.setClipRect(QRectF(0, 0, s["width"], s["height"]))
-        painter.fillRect(QRectF(0, 0, s["width"], s["height"]), Qt.white)
+        corners=core.paper_polygon(s)
+        paper=QPainterPath();paper.moveTo(*corners[0])
+        for corner in corners[1:]:paper.lineTo(*corner)
+        paper.closeSubpath();painter.setClipPath(paper)
+        painter.fillPath(paper, Qt.white)
         pixmap = self.editor.pixmap
         x, y, w, h = core.layout_box(s, (pixmap.width(), pixmap.height()))
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
