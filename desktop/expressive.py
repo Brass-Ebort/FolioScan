@@ -1,7 +1,7 @@
 """Blue Material Expressive-inspired Qt widgets, shared by both desktop workspaces."""
 from PySide6.QtCore import Qt,QSize
-from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QComboBox, QListView, QFrame, QProxyStyle, QStyle
+from PySide6.QtGui import QColor, QPalette, QFont, QFontMetrics
+from PySide6.QtWidgets import QApplication, QComboBox, QListView, QFrame, QProxyStyle, QStyle, QTabBar, QMenu
 
 
 class ListPopupStyle(QProxyStyle):
@@ -87,11 +87,12 @@ def apply_theme(window, assets):
       QListWidget {{background:{surface};border:1px solid {border};border-radius:16px;padding:6px;outline:0;}}
       QListWidget::item {{padding:9px;border:1px solid transparent;border-radius:9px;}}
       QListWidget::item:selected {{background:{tonal};color:{ink};border-color:{accent};}}
-      QTabWidget::pane {{border:1px solid {border};border-radius:0px;background:{panel};}}
+      QTabWidget::pane {{border:1px solid {border};border-radius:0px;background:{panel};top:-1px;}}
       QTabWidget::tab-bar {{left:0px;}}
+      QTabBar {{qproperty-drawBase:0;background:transparent;}}
       QTabBar::tab {{padding:10px 18px;background:{bg};border:1px solid {border};border-bottom:1px solid {border};border-top-left-radius:12px;border-top-right-radius:12px;margin-right:3px;}}
-      QTabBar::tab:selected {{background:{panel};font-weight:700;border-bottom:1px solid {panel};margin-bottom:-1px;}}
-      QTabWidget#library::pane {{background:{library};border:1px solid {border};border-radius:0px;}}
+      QTabBar::tab:selected {{background:{panel};font-weight:700;border-bottom:1px solid {panel};}}
+      QTabWidget#library::pane {{background:{library};border:1px solid {border};border-radius:0px;top:-1px;}}
       QTabWidget#library QTabBar::tab:selected {{background:{library};border-bottom:1px solid {library};}}
       QWidget#workspace {{background:{panel};}}
       QListWidget#libraryList {{background:{library};border:0;border-radius:0px;}}
@@ -108,3 +109,26 @@ def apply_theme(window, assets):
       QSlider::handle:horizontal {{background:{accent};width:8px;margin:-6px 0;border-radius:4px;}}
       QSplitter::handle {{background:transparent;width:8px;}}
     ''')
+
+
+class StableTabBar(QTabBar):
+    """Reserve bold label width for every tab, independently of selection."""
+    def __init__(self,parent=None):
+        super().__init__(parent);self.setDrawBase(False)
+    def tabSizeHint(self,index):
+        size=super().tabSizeHint(index)
+        font=QFont(self.font());font.setBold(True)
+        size.setWidth(QFontMetrics(font).horizontalAdvance(self.tabText(index))+48)
+        return size
+
+
+class SettingsMenu(QMenu):
+    """Consume the outside click on the gear instead of replaying it as a new open."""
+    def __init__(self,parent,gear):
+        super().__init__(parent);self.gear=gear
+    def mousePressEvent(self,event):
+        point=self.gear.mapFromGlobal(event.globalPosition().toPoint())
+        if self.gear.rect().contains(point):
+            self.setAttribute(Qt.WA_NoMouseReplay,True)
+            self.close();event.accept();return
+        super().mousePressEvent(event)

@@ -202,14 +202,14 @@
   },
   {
     "file": "_internal/libcrypto-3-x64.dll",
-    "sha256": "2bc54f2dc87ff4ba78eff452d60aac0b05e812fa5b0c945bc776db1a1038bbc5",
+    "sha256": "90dae34c431f4f51a1ff65c3323d36b2336dc30f522ce07d8335bea7bef8b6f6",
     "component": "OpenSSL",
     "license_basis": "Apache-2.0; exact bundled library version in PE inventory",
     "metadata": {
       "CompanyName": "The OpenSSL Project, https://www.openssl.org/",
-      "FileVersion": "3.5.9",
-      "ProductVersion": "3.5.9",
-      "LegalCopyright": "Copyright 1998-2026 The OpenSSL Authors. All rights reserved."
+      "FileVersion": "3.5.3",
+      "ProductVersion": "3.5.3",
+      "LegalCopyright": "Copyright 1998-2025 The OpenSSL Authors. All rights reserved."
     }
   },
   {
@@ -914,7 +914,7 @@
   },
   {
     "file": "FolioScan-0.5.1.exe",
-    "sha256": "2f58f3d5efe769c90bace0a267a2cfe2b27e278be0e77df65cc781ea066d484c",
+    "sha256": "35a37186845c0ef639fc842fa0e341663046ecddafe6c50e1d2fce7658d4cc1a",
     "component": "FolioScan / PyInstaller bootloader",
     "license_basis": "PolyForm Noncommercial / PyInstaller GPL with bootloader exception",
     "metadata": {

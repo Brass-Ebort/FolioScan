@@ -141,6 +141,8 @@ class WindowV3(Window):
         layout.addWidget(split, 2)
         layout.addWidget(self.label("Mis documentos"))
         self.library_tabs = QTabWidget()
+        from expressive import StableTabBar
+        self.library_tabs.setTabBar(StableTabBar())
         self.library_tabs.setObjectName("library")
         self.internal_files = QListWidget()
         self.internal_files.setMinimumHeight(70)
@@ -690,15 +692,17 @@ class WindowV3(Window):
 
     # Despliega tema, permisos, idioma y ayuda sin un botón redundante de cierre.
     def settings_menu(self):
-        menu = QMenu(self)
+        from expressive import SettingsMenu
+        menu=getattr(self,"_settings_popup",None)
+        if menu is not None and menu.isVisible():
+            menu.close();return
+        if menu is None:
+            menu=SettingsMenu(self,self.gear);self._settings_popup=menu
+        menu.clear()
         dark = self.settings.value("dark", False, type=bool)
         menu.addAction(
             i18n.tr("Cambiar a modo claro" if dark else "Cambiar a modo noche"),
             self.toggle_theme,
-        )
-        menu.addAction(
-            i18n.tr("Administración de permisos"),
-            lambda: os.startfile("ms-settings:privacy-webcam"),
         )
         menu.addAction(i18n.tr("Idioma"), self.choose_language)
         auto_open=menu.addAction(i18n.tr("Abrir PDF después de unir"))
@@ -710,7 +714,7 @@ class WindowV3(Window):
         menu.addAction(i18n.tr("¿Cómo funciona?"), self.help)
         menu.addSeparator()
         menu.addAction(i18n.tr("Información adicional"), self.additional_info)
-        menu.exec(self.gear.mapToGlobal(self.gear.rect().bottomLeft()))
+        menu.popup(self.gear.mapToGlobal(self.gear.rect().bottomLeft()))
 
     def additional_info(self):
         """Versión y agradecimiento en una ventana accesible desde Configuración."""

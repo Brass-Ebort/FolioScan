@@ -199,6 +199,10 @@ class CameraDialog(QDialog):
         )
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
+        from i18n import tr
+        self.camera_settings=QPushButton(tr("Abrir ajustes de cámara"))
+        self.camera_settings.clicked.connect(lambda: os.startfile("ms-settings:privacy-webcam"))
+        self.camera_settings.hide();layout.addWidget(self.camera_settings)
         row = QHBoxLayout()
         self.capture = QPushButton("Capturar hoja")
         self.capture.setEnabled(False)
@@ -218,9 +222,10 @@ class CameraDialog(QDialog):
 
         self.camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
         if not self.camera.isOpened():
-            self.note.setText(
-                "No se ha podido abrir la webcam. Comprueba la conexión y los permisos de cámara de Windows."
-            )
+            from i18n import tr
+            self.note.setText(tr("No se ha podido abrir la webcam. Comprueba la conexión, si otra aplicación la está usando y los permisos de cámara de Windows."))
+            self.preview.setText(tr("Cámara no disponible"))
+            self.camera_settings.show()
             return
         self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
         self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
@@ -232,8 +237,12 @@ class CameraDialog(QDialog):
 
         ok, frame = self.camera.read()
         if not ok:
+            from i18n import tr
             self.capture.setEnabled(False)
+            self.note.setText(tr("Cámara no disponible"))
+            self.camera_settings.show()
             return
+        self.camera_settings.hide()
         self.frame = frame
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         image = QImage(
@@ -302,6 +311,8 @@ class Window(QMainWindow):
         header.addWidget(self.gear)
         layout.addLayout(header)
         self.tabs = QTabWidget()
+        from expressive import StableTabBar
+        self.tabs.setTabBar(StableTabBar())
         self.tabs.addTab(self.scanner_tab(), "Escáner de documentos")
         self.tabs.addTab(self.pdf_tab(), "Gestor de PDF")
         layout.addWidget(self.tabs, 1)

@@ -1,7 +1,7 @@
 {
   "version": "0.5.1",
-  "date": "2026-12-01",
-  "automated_tests": 30,
+  "date": "2026-12-02",
+  "automated_tests": 32,
   "passed": true,
   "scope": [
     "unit_and_integration_tests",
@@ -12,7 +12,10 @@
     "PDF_PNG_geometry",
     "PDF_preview_navigation",
     "RC4_AES256_merge_and_passwords",
-    "originals_unchanged"
+    "originals_unchanged",
+    "stable_tab_widths",
+    "settings_toggle_and_mouse_replay",
+    "camera_settings_only_on_error"
   ],
   "limitations": [
     "No physical webcam test",
@@ -24,8 +27,8 @@
     "desktop/core.py": "192012421a0597b0b8aade32b70b6680902d90e600fc5f3fcf72908035c5a8fd",
     "desktop/modern_editor.py": "4041ee57d0b4ff8e8f52497e49aa8ec105104dd21e39d699b1cfb71963bbd07e",
     "desktop/document_preview.py": "d5257278dcb161fb2bd60ef4b3a123f24ff43b701593f468dfbb1118156ade9f",
-    "desktop/expressive.py": "46f4a1eefb6c5f0a99fe0e3eeaa1c31c8422bf3dd0756d7cf3a9ea39e19dabe1",
-    "desktop/v3.py": "94a41528903f8f62afd1dc6cbb347e4f4e045d64b6ad5f1739e8015296da7ee0",
-    "desktop/app.py": "065de77981abf4715ad2db3ea4a845fafb8d004da4e3860f667e760001ec8e9b"
+    "desktop/expressive.py": "ebfe904d03e4e3137bff0409a6361084bf4ef36353fe8efa855bae245b5d2007",
+    "desktop/v3.py": "583af6d5a996e82745f7ffab6a3732c48ce922eee5c1db4031d364acaeceaebc",
+    "desktop/app.py": "dcef1b29c04f71a0f69af8b66d5bf1586948817a85c891fc66ed960bc19188b5"
   }
 }

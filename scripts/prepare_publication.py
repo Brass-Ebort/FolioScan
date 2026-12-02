@@ -59,7 +59,7 @@ with zipfile.ZipFile(output/f'FolioScan-{version}-fuentes-bibliotecas.zip','w',z
         assert hashlib.sha256(p.read_bytes()).hexdigest()==item['sha256']
         z.write(p,p.name)
 
-top=['.gitignore','LICENSE','NOTICE','README.md','THIRD_PARTY.md','AVISO_QT_LGPL.md',
+top=['RESUMEN_PROYECTO.txt','.gitignore','LICENSE','NOTICE','README.md','THIRD_PARTY.md','AVISO_QT_LGPL.md',
      'INFORME_FINAL_PUBLICACION.md','INSTRUCCIONES_GITHUB.md','CONTRIBUTING.md','CHANGELOG.md',
      'build.gradle','settings.gradle','gradle.properties','Compilar.ps1','gradlew','gradlew.bat']
 entries={name:root/name for name in top}

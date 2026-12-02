@@ -60,3 +60,7 @@ Windows: icono global de QApplication y AppUserModelID estable antes de mostrar 
 ## Entrega 0.5.1
 
 Windows admite selección múltiple y arrastre acumulativo en todos los modos. Los modos PDF rechazan imágenes y viceversa. Separar y convertir varios PDF genera un ZIP con carpetas numeradas por documento; con un solo PDF mantiene el formato anterior. La opción de Configuración para abrir el PDF después de unir se recuerda y solo actúa tras un guardado correcto. Android integra los cambios anteriores con versionCode 11.
+
+## Revisión Windows — 2 de diciembre de 2026
+
+Se elimina Administración de permisos del menú de PC. El acceso a ajustes de cámara aparece si falla la webcam. El engranaje permite abrir/cerrar ajustes y consume el clic de cierre para evitar reapertura. Las pestañas reservan el ancho del texto en negrita y no saltan de ancho al seleccionarlas. RESUMEN_PROYECTO.txt recoge decisiones, arquitectura y guía de colaboración. Android conserva el mismo APK 0.5.1.

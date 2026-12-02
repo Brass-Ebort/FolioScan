@@ -49,7 +49,7 @@
     }
   ],
   "scope": "DLL loading and Qt event loop only; no functional tests.",
-  "exe_sha256": "8e67702659a0c99a14b68fa832ad243dfa374f45d010c2dbecf6c067bbb1bf80",
+  "exe_sha256": "016bc98a2f3f34785b8889d2a79c5a7b001c03422b83d2ee9361a1a7c01875c6",
   "only_exe_copied": true,
   "minimal_path": true
 }
