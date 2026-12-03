@@ -1,4 +1,4 @@
-param([switch]$SkipFunctionalTests)
+﻿param([switch]$SkipFunctionalTests)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 & .\.venv\Scripts\python.exe ..\scripts\prepare_windows_runtime.py
@@ -13,6 +13,6 @@ if (!$SkipFunctionalTests) {
 if ($LASTEXITCODE -ne 0) { throw 'Ha fallado el empaquetado.' }
 if (!$SkipFunctionalTests) {
     $report = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../legal/windows-functional-check.json'))
-    $check = Start-Process -FilePath (Join-Path $PSScriptRoot 'dist/FolioScan-0.5.1-portable.exe') -ArgumentList @('--self-test', ('"' + $report + '"')) -WindowStyle Hidden -Wait -PassThru
+    $check = Start-Process -FilePath (Join-Path $PSScriptRoot 'dist/FolioScan-1.0.0-portable.exe') -ArgumentList @('--self-test', ('"' + $report + '"')) -WindowStyle Hidden -Wait -PassThru
     if ($check.ExitCode -ne 0) { throw 'Ha fallado la autoprueba del ejecutable.' }
 }

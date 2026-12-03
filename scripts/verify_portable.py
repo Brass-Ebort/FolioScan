@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib, json, os, shutil, subprocess, tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = root/'desktop/dist/FolioScan-0.5.1-portable.exe'
+source = root/'desktop/dist/FolioScan-1.0.0-portable.exe'
 scratch = root/'desktop/build'
 folder = Path(tempfile.mkdtemp(prefix='single-exe-check-',dir=scratch)).resolve()
 assert scratch.resolve() in folder.parents

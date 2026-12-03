@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
-from PySide6.QtCore import Qt, QSettings, QLocale
+from PySide6.QtCore import Qt, QSettings, QLocale, QTimer
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QLabel,
     QTabWidget,
     QListWidget,
+    QListWidgetItem,
+    QAbstractItemView,
     QPushButton,
     QFileDialog,
     QMessageBox,
@@ -32,12 +34,15 @@ from PySide6.QtWidgets import (
 )
 from app import Window, Worker
 from modern_editor import LayoutEditor
-from expressive import CleanCombo as QComboBox
+from expressive import CleanCombo as QComboBox, PlaceholderList, StableTabBar
 from document_preview import DocumentPreview
 from version import VERSION
 import core
 import i18n
 from drop_files import FileDropFilter, IMAGE_EXTENSIONS
+from tools_registry import ToolRegistry
+from tutorial import TutorialOverlay
+from modules_dialog import ModulesDialog
 
 
 class WindowV3(Window):
@@ -51,6 +56,8 @@ class WindowV3(Window):
         )
         self.data_root = Path(data_root or base / "Datos")
         self.data_root.mkdir(parents=True, exist_ok=True)
+        self.tool_registry = ToolRegistry(self.data_root / "Modulos")
+        self.tool_registry.load_optional_modules()
         self.drafts = self.data_root / "Biblioteca"
         self.drafts.mkdir(exist_ok=True)
         settings = settings or QSettings(
@@ -89,47 +96,128 @@ class WindowV3(Window):
         # Sin cartel permanente: el progreso solo ocupa espacio durante el trabajo.
         self.status.hide()
         self.refresh_library()
+        for listing in (self.scan_files, self.tool_files):
+            listing.currentRowChanged.connect(self.sync_action_states)
+            listing.model().rowsInserted.connect(self.sync_action_states)
+            listing.model().rowsRemoved.connect(self.sync_action_states)
+            listing.model().rowsMoved.connect(self.sync_action_states)
         self.scan_files.model().rowsMoved.connect(self.persist_session)
         self.scan_files.model().rowsRemoved.connect(self.persist_session)
+        self.sync_action_states()
+        self.apply_ia_slop_visibility()
+        self.apply_tab_order()
         self.translator = i18n.start_timer(self)
         i18n.apply(self)
         # Se aceptan archivos sobre toda la pestaña, no solo sobre su lista.
         self.scan_drop = FileDropFilter(
-            self.tabs.widget(0), self.accept_scan_drop, self.import_paths
+            self._scanner_page, self.accept_scan_drop, self.import_paths
         )
         self.pdf_drop = FileDropFilter(
-            self.tabs.widget(1), self.accept_tool_drop, self.receive_tool_files
+            self._pdf_page, self.accept_tool_drop, self.receive_tool_files
         )
+
+    def placeholder_file_list(self, placeholder):
+        result = PlaceholderList(placeholder, removable=True)
+        result.setDragDropMode(QAbstractItemView.InternalMove)
+        result.setSelectionMode(QAbstractItemView.SingleSelection)
+        result.setMinimumHeight(80)
+        return result
+
+    def build_list_controls(self, files):
+        row = QHBoxLayout()
+        up = self.button("↑ Subir", lambda: self.move(files, -1))
+        down = self.button("↓ Bajar", lambda: self.move(files, 1))
+        remove = self.button(
+            "Quitar",
+            lambda: (
+                files.takeItem(files.currentRow())
+                if files.currentRow() >= 0
+                else None
+            ),
+        )
+        for btn in (up, down, remove):
+            row.addWidget(btn)
+        return row, (up, down, remove)
+
+    def sync_action_states(self, *_):
+        scount = self.scan_files.count()
+        srow = self.scan_files.currentRow()
+        self.btn_prepare_output.setEnabled(scount > 0)
+        self.btn_scan_crop.setEnabled(srow >= 0)
+        self.scan_up.setEnabled(srow > 0)
+        self.scan_down.setEnabled(0 <= srow < scount - 1)
+        self.scan_remove.setEnabled(srow >= 0)
+        tcount = self.tool_files.count()
+        trow = self.tool_files.currentRow()
+        tool = self.tool_registry.get(self.operation.currentIndex())
+        self.btn_process_tools.setEnabled(tcount >= tool.min_files)
+        self.tool_up.setEnabled(trow > 0)
+        self.tool_down.setEnabled(0 <= trow < tcount - 1)
+        self.tool_remove.setEnabled(trow >= 0)
+
+    def apply_ia_slop_visibility(self):
+        show = self.settings.value("iaSlopMessages", True, type=bool)
+        if hasattr(self, "hero_label"):
+            self.hero_label.setVisible(show)
+
+    def tab_order(self):
+        raw = str(self.settings.value("tabOrder", "scanner,pdf"))
+        order = [k for k in raw.split(",") if k in ("scanner", "pdf")]
+        for k in ("scanner", "pdf"):
+            if k not in order:
+                order.append(k)
+        return order
+
+    def apply_tab_order(self):
+        order = self.tab_order()
+        current_widget = self.tabs.currentWidget()
+        pages = {
+            "scanner": (self._scanner_page, "Escáner de documentos"),
+            "pdf": (self._pdf_page, "Gestor de PDF"),
+        }
+        while self.tabs.count():
+            self.tabs.removeTab(0)
+        for key in order:
+            page, title = pages[key]
+            self.tabs.addTab(page, i18n.tr(title))
+        if current_widget is not None:
+            idx = self.tabs.indexOf(current_widget)
+            if idx >= 0:
+                self.tabs.setCurrentIndex(idx)
 
     # Construye los controles de captura, previsualización y edición del escáner.
     def scanner_tab(self):
         widget = QWidget()
         widget.setObjectName("workspace")
+        self._scanner_page = widget
         layout = QVBoxLayout(widget)
-        hero = self.label("Del papel a tu bolsillo.", "hero")
-        hero.setWordWrap(False)
-        layout.addWidget(hero)
+        self.hero_label = self.label("Del papel a tu bolsillo.", "hero")
+        self.hero_label.setWordWrap(False)
+        layout.addWidget(self.hero_label)
         row = QHBoxLayout()
-        row.addWidget(self.button("Importar fotos", self.import_scan))
+        self.btn_import_scan = self.button("Importar fotos", self.import_scan)
+        row.addWidget(self.btn_import_scan)
         row.addWidget(self.button("Abrir webcam", self.camera))
-        row.addWidget(self.button("Preparar salida", self.save_scan_pdf, True))
+        self.btn_prepare_output = self.button("Preparar salida", self.save_scan_pdf, True)
+        row.addWidget(self.btn_prepare_output)
         layout.addLayout(row)
-        layout.addWidget(
-            self.label("Arrastra fotos o PDF aquí para añadir páginas.", "muted")
-        )
         split = QSplitter()
+        split.setChildrenCollapsible(False)
         left = QWidget()
         column = QVBoxLayout(left)
-        self.scan_files = self.file_list()
-        self.scan_files.setMinimumHeight(80)
+        column.setContentsMargins(0, 0, 10, 0)
+        self.scan_files = self.placeholder_file_list(
+            "Arrastra fotos o PDF aquí para añadir páginas."
+        )
         self.scan_files.currentItemChanged.connect(self.preview_scan)
         self.scan_files.itemDoubleClicked.connect(lambda _: self.crop())
         column.addWidget(self.scan_files)
-        column.addLayout(self.list_controls(self.scan_files))
-        row = QHBoxLayout()
-        row.addWidget(self.button("Ajustar bordes / color", self.crop))
-        row.addWidget(self.button("Girar 90°", self.rotate))
-        column.addLayout(row)
+        controls_row, (self.scan_up, self.scan_down, self.scan_remove) = (
+            self.build_list_controls(self.scan_files)
+        )
+        column.addLayout(controls_row)
+        self.btn_scan_crop = self.button("Ajustar bordes / color", self.crop)
+        column.addWidget(self.btn_scan_crop)
         split.addWidget(left)
         self.preview = QLabel("Selecciona una página para verla")
         self.preview.setAlignment(Qt.AlignCenter)
@@ -138,15 +226,16 @@ class WindowV3(Window):
         from PySide6.QtWidgets import QSizePolicy
         self.preview.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         split.addWidget(self.preview)
-        layout.addWidget(split, 2)
-        layout.addWidget(self.label("Mis documentos"))
+        library_box = QWidget()
+        library_layout = QVBoxLayout(library_box)
+        library_layout.setContentsMargins(0, 4, 0, 0)
+        library_layout.addWidget(self.label("Mis documentos"))
         self.library_tabs = QTabWidget()
-        from expressive import StableTabBar
         self.library_tabs.setTabBar(StableTabBar())
         self.library_tabs.setObjectName("library")
-        self.internal_files = QListWidget()
+        self.internal_files = PlaceholderList("No hay documentos.")
         self.internal_files.setMinimumHeight(70)
-        self.device_files = QListWidget()
+        self.device_files = PlaceholderList("No hay documentos.")
         self.internal_files.itemDoubleClicked.connect(
             lambda item: self.library_menu(item, True)
         )
@@ -169,39 +258,31 @@ class WindowV3(Window):
         area = QVBoxLayout(device)
         area.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
-        row.addWidget(self.button("Buscar PDF", self.search_device))
+        row.addWidget(self.button("Buscar PDF", self.confirm_search_device))
         row.addWidget(self.button("Elegir carpeta", self.choose_root))
         area.addLayout(row)
         area.addWidget(self.device_files)
         self.library_tabs.addTab(device, "Del dispositivo")
-        layout.addWidget(self.library_tabs, 1)
+        library_layout.addWidget(self.library_tabs, 1)
+        vertical_split = QSplitter(Qt.Vertical)
+        vertical_split.setChildrenCollapsible(False)
+        vertical_split.addWidget(split)
+        vertical_split.addWidget(library_box)
+        vertical_split.setStretchFactor(0, 2)
+        vertical_split.setStretchFactor(1, 1)
+        layout.addWidget(vertical_split, 1)
         return widget
 
     # Construye el gestor de PDF y conecta las cuatro operaciones disponibles.
     def pdf_tab(self):
         widget = QWidget()
         widget.setObjectName("workspace")
+        self._pdf_page = widget
         layout = QVBoxLayout(widget)
         self.operation = QComboBox()
-        self.operation.addItems(
-            [
-                "Unir varios PDF",
-                "Separar PDF en páginas · ZIP",
-                "PDF a imágenes JPG · ZIP",
-                "Imágenes a PDF",
-            ]
-        )
+        self.operation.addItems([tool.title for tool in self.tool_registry.tools])
         self.operation.currentIndexChanged.connect(self.operation_changed)
         layout.addWidget(self.operation)
-        self.tool_hint = self.label(
-            "Selecciona un archivo y usa las flechas para cambiar el orden."
-        )
-        layout.addWidget(self.tool_hint)
-        layout.addWidget(
-            self.label(
-                "Arrastra aquí los archivos de la operación seleccionada.", "muted"
-            )
-        )
         row = QHBoxLayout()
         row.addWidget(self.button("Selecciona archivos", self.add_tools))
         row.addStretch()
@@ -212,7 +293,9 @@ class WindowV3(Window):
         self.pdf_format.hide()
         self.pdf_format_label.hide()
         layout.addLayout(row)
-        self.tool_files = self.file_list()
+        self.tool_files = self.placeholder_file_list(
+            "Arrastra aquí los archivos de la operación seleccionada."
+        )
         self.pdf_preview = DocumentPreview()
         self.tool_files.currentItemChanged.connect(lambda item, previous:
             self.pdf_preview.select(item.data(Qt.UserRole) if item else None))
@@ -222,14 +305,33 @@ class WindowV3(Window):
         self.pdf_split.addWidget(self.pdf_preview)
         self.pdf_split.setSizes([400,400])
         layout.addWidget(self.pdf_split, 1)
-        layout.addLayout(self.list_controls(self.tool_files))
-        layout.addWidget(self.button("Procesar", self.process_tools, True))
+        tcontrols, (self.tool_up, self.tool_down, self.tool_remove) = (
+            self.build_list_controls(self.tool_files)
+        )
+        layout.addLayout(tcontrols)
+        self.btn_process_tools = self.button("Procesar", self.process_tools, True)
+        layout.addWidget(self.btn_process_tools)
         return widget
 
     def process_tools(self):
+        tool = self.tool_registry.get(self.operation.currentIndex())
+        paths = self.paths(self.tool_files)
+        if tool.optional and tool.runner:
+            if len(paths) < tool.min_files:
+                return
+            target, _ = QFileDialog.getSaveFileName(
+                self, i18n.tr("Guardar"), tool.default_filename, tool.output_filter
+            )
+            if not target:
+                return
+            paper = self.pdf_format.currentText()
+            self.run_job(
+                lambda progress: tool.runner(paths, target, paper, progress),
+                self.completed,
+            )
+            return
         if self.operation.currentIndex() != 0:
             return super().process_tools()
-        paths = self.paths(self.tool_files)
         if len(paths) < 2:
             return super().process_tools()
         self.check_merge(paths, {})
@@ -280,9 +382,10 @@ class WindowV3(Window):
     # Vacía la selección anterior para no mezclar tipos de archivo entre operaciones.
     def operation_changed(self):
         self.tool_files.clear()
-        images = self.operation.currentIndex() == 3
-        self.pdf_format.setVisible(images)
-        self.pdf_format_label.setVisible(images)
+        tool = self.tool_registry.get(self.operation.currentIndex())
+        self.pdf_format.setVisible(tool.supports_paper_format)
+        self.pdf_format_label.setVisible(tool.supports_paper_format)
+        self.sync_action_states()
 
     # Actualiza el manifiesto de páginas con reemplazo atómico para poder reabrir la sesión.
     def persist_session(self, *_):
@@ -312,7 +415,8 @@ class WindowV3(Window):
         )
 
     def add_tools(self):
-        images=self.operation.currentIndex()==3
+        tool = self.tool_registry.get(self.operation.currentIndex())
+        images = tool.input_kind == "image"
         file_filter="Imágenes (*.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff)" if images else "PDF (*.pdf)"
         paths,_=QFileDialog.getOpenFileNames(self,i18n.tr("Seleccionar archivos"),"",file_filter)
         self.receive_tool_files([Path(path) for path in paths])
@@ -328,8 +432,8 @@ class WindowV3(Window):
     def accept_tool_drop(self, paths):
         if self.worker and self.worker.isRunning():
             return False
-        index = self.operation.currentIndex()
-        extensions = IMAGE_EXTENSIONS if index == 3 else {".pdf"}
+        tool = self.tool_registry.get(self.operation.currentIndex())
+        extensions = IMAGE_EXTENSIONS if tool.input_kind == "image" else {".pdf"}
         return bool(paths) and all(path.is_file() and path.suffix.lower() in extensions for path in paths)
 
     def receive_tool_files(self, paths):
@@ -410,10 +514,12 @@ class WindowV3(Window):
             )
             return str(directory / "Documento.pdf")
 
-        self.run_job(
-            prepare,
-            lambda path: (self.refresh_library(), self.export_draft(Path(path))),
-        )
+        def after_prepare(path):
+            self.refresh_library()
+            if self.settings.value("exportImmediately", True, type=bool):
+                self.export_draft(Path(path))
+
+        self.run_job(prepare, after_prepare)
 
     # Muestra únicamente documentos completos que aún no tienen marca de exportación.
     def refresh_library(self):
@@ -508,6 +614,28 @@ class WindowV3(Window):
             self.remember_root(directory)
             self.search_device()
 
+    # Avisa al usuario de qué carpetas se van a explorar antes de buscar PDF.
+    def confirm_search_device(self):
+        folders = "\n".join(f"• {r}" for r in self.roots())
+        question = (
+            i18n.tr("FolioScan buscará archivos PDF únicamente en estas carpetas:")
+            + "\n\n"
+            + folders
+            + "\n\n"
+            + i18n.tr("¿Quieres continuar?")
+        )
+        if (
+            QMessageBox.question(
+                self,
+                i18n.tr("Buscar PDF"),
+                question,
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            == QMessageBox.Yes
+        ):
+            self.search_device()
+
     # Busca PDF fuera del hilo gráfico para que la ventana siga respondiendo.
     def search_device(self):
         roots = self.roots()
@@ -536,6 +664,11 @@ class WindowV3(Window):
         menu.addAction(i18n.tr("Añadir hojas"), lambda: self.append_menu(path))
         if internal:
             menu.addAction(i18n.tr("Guardar PDF…"), lambda: self.export_draft(path))
+            if self.internal_files.count() >= 2:
+                menu.addAction(
+                    i18n.tr("Unir con otros sin exportar…"),
+                    lambda: self.merge_unexported_drafts(path),
+                )
         menu.addAction(
             i18n.tr("Cambiar nombre"), lambda: self.rename_document(path, internal)
         )
@@ -705,16 +838,118 @@ class WindowV3(Window):
             self.toggle_theme,
         )
         menu.addAction(i18n.tr("Idioma"), self.choose_language)
-        auto_open=menu.addAction(i18n.tr("Abrir PDF después de unir"))
-        auto_open.setCheckable(True)
-        auto_open.setChecked(self.settings.value("openMergedPdf",False,type=bool))
-        def remember(enabled):
-            self.settings.setValue("openMergedPdf",enabled);self.settings.sync()
-        auto_open.toggled.connect(remember)
-        menu.addAction(i18n.tr("¿Cómo funciona?"), self.help)
+        menu.addAction(i18n.tr("Orden de pestañas"), self.choose_tab_order)
+        menu.addAction(i18n.tr("Configuración de módulos"), self.open_modules)
         menu.addSeparator()
+        export_now = menu.addAction(i18n.tr("Exportar inmediatamente"))
+        export_now.setCheckable(True)
+        export_now.setChecked(self.settings.value("exportImmediately", True, type=bool))
+        def remember_export(enabled):
+            self.settings.setValue("exportImmediately", enabled)
+            self.settings.sync()
+        export_now.toggled.connect(remember_export)
+        auto_open = menu.addAction(i18n.tr("Abrir PDF después de unir"))
+        auto_open.setCheckable(True)
+        auto_open.setChecked(self.settings.value("openMergedPdf", False, type=bool))
+        def remember(enabled):
+            self.settings.setValue("openMergedPdf", enabled)
+            self.settings.sync()
+        auto_open.toggled.connect(remember)
+        ia_slop = menu.addAction(i18n.tr("Mensajes IA slop"))
+        ia_slop.setCheckable(True)
+        ia_slop.setChecked(self.settings.value("iaSlopMessages", True, type=bool))
+        def toggle_ia_slop(enabled):
+            self.settings.setValue("iaSlopMessages", enabled)
+            self.settings.sync()
+            self.apply_ia_slop_visibility()
+        ia_slop.toggled.connect(toggle_ia_slop)
+        menu.addSeparator()
+        menu.addAction(i18n.tr("¿Cómo funciona?"), self.help)
         menu.addAction(i18n.tr("Información adicional"), self.additional_info)
         menu.popup(self.gear.mapToGlobal(self.gear.rect().bottomLeft()))
+
+    def merge_unexported_drafts(self, initial_path=None):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(i18n.tr("Unir con otros sin exportar…"))
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(self.label(i18n.tr("Marca los documentos que quieres unir:")))
+        listing = QListWidget()
+        for i in range(self.internal_files.count()):
+            src = self.internal_files.item(i)
+            item = QListWidgetItem(src.text())
+            item.setData(Qt.UserRole, src.data(Qt.UserRole))
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            checked = initial_path is not None and Path(src.data(Qt.UserRole)) == Path(initial_path)
+            item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+            listing.addItem(item)
+        layout.addWidget(listing)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        selected = [
+            listing.item(i).data(Qt.UserRole)
+            for i in range(listing.count())
+            if listing.item(i).checkState() == Qt.Checked
+        ]
+        if len(selected) < 2:
+            QMessageBox.information(
+                self, i18n.tr("Unir varios PDF"), i18n.tr("Selecciona al menos dos documentos.")
+            )
+            return
+        target = self.destination(i18n.tr("Guardar PDF unido"), ".pdf")
+        if not target:
+            return
+        self.run_job(lambda progress: core.merge_pdfs(selected, target, progress), self.merge_completed)
+
+    def choose_tab_order(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(i18n.tr("Orden de pestañas"))
+        layout = QVBoxLayout(dialog)
+        listing = QListWidget()
+        labels = {"scanner": "Escáner de documentos", "pdf": "Gestor de PDF"}
+        for key in self.tab_order():
+            item = QListWidgetItem(i18n.tr(labels[key]))
+            item.setData(Qt.UserRole, key)
+            listing.addItem(item)
+        listing.setCurrentRow(0)
+        layout.addWidget(listing)
+        row = QHBoxLayout()
+        row.addWidget(self.button("↑ Subir", lambda: self.move(listing, -1)))
+        row.addWidget(self.button("↓ Bajar", lambda: self.move(listing, 1)))
+        layout.addLayout(row)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() == QDialog.Accepted:
+            new_order = [listing.item(i).data(Qt.UserRole) for i in range(listing.count())]
+            self.settings.setValue("tabOrder", ",".join(new_order))
+            self.settings.sync()
+            self.apply_tab_order()
+
+    def reload_tool_operations(self):
+        current_id = self.tool_registry.get(self.operation.currentIndex()).tool_id
+        self.operation.blockSignals(True)
+        self.operation.clear()
+        self.operation.addItems([i18n.tr(tool.title) for tool in self.tool_registry.tools])
+        idx = next(
+            (i for i, t in enumerate(self.tool_registry.tools) if t.tool_id == current_id),
+            0,
+        )
+        self.operation.setCurrentIndex(idx)
+        self.operation.blockSignals(False)
+        self.operation_changed()
+
+    def open_modules(self):
+        self.tool_registry.load_optional_modules()
+        dialog = ModulesDialog(
+            self, self.tool_registry, self.settings, on_changed=self.reload_tool_operations
+        )
+        QTimer.singleShot(0, dialog.maybe_show_intro_notice)
+        dialog.exec()
 
     def additional_info(self):
         """Versión y agradecimiento en una ventana accesible desde Configuración."""
@@ -765,16 +1000,168 @@ class WindowV3(Window):
             self.settings.setValue("language", i18n.language)
             self.settings.sync()
             i18n.apply(self)
+            for listing in (self.scan_files, self.tool_files, self.internal_files, self.device_files):
+                listing.viewport().update()
 
-    # Muestra instrucciones y límites reales del escaneo y la exportación.
+    # Muestra el tutorial interactivo opcional al primer arranque en entorno gráfico real.
+    def showEvent(self, event):
+        super().showEvent(event)
+        if (
+            not getattr(self, "_tutorial_scheduled", False)
+            and os.environ.get("QT_QPA_PLATFORM") != "offscreen"
+            and not self.settings.value("tutorialSeen", False, type=bool)
+        ):
+            self._tutorial_scheduled = True
+            QTimer.singleShot(350, lambda: self.start_tutorial("scanner"))
+
+    # Lanza el tutorial guiado resaltando los controles principales de Escáner o Gestor PDF.
+    def start_tutorial(self, mode="scanner"):
+        existing = getattr(self, "_tutorial_overlay", None)
+        if existing is not None:
+            existing.finish()
+        if mode == "pdf":
+            self.tabs.setCurrentIndex(self.tabs.indexOf(self._pdf_page))
+            steps = [
+                (
+                    self.operation,
+                    "Elegir operación",
+                    "Elige si quieres unir PDF, separarlos, pasar a JPG o crear un PDF desde imágenes.",
+                ),
+                (
+                    self.tool_files,
+                    "Selecciona archivos",
+                    "Añade o arrastra aquí los archivos para la operación elegida.",
+                ),
+                (
+                    self.btn_process_tools,
+                    "Procesar",
+                    "Cuando tengas los archivos listos, pulsa Procesar para generar y guardar el resultado.",
+                ),
+            ]
+        elif mode == "layout":
+            self.tabs.setCurrentIndex(self.tabs.indexOf(self._scanner_page))
+            steps = [
+                (
+                    self.btn_prepare_output,
+                    "Preparar salida",
+                    "Pulsa Preparar salida con tus páginas cargadas para abrir el editor de hoja, escala, posición y exportación.",
+                ),
+                (
+                    self.preview,
+                    "Vista previa en directo",
+                    "En el editor verás la vista previa a la izquierda y a la derecha el formato de papel (DIN A o personalizado en mm/px/pulgadas).",
+                ),
+                (
+                    self.library_tabs,
+                    "Formato y guardado",
+                    "Puedes girar escaneo y hoja por separado, aplicar a todas las páginas y exportar como PDF, JPG o PNG; si cancelas el destino, queda en Sin exportar.",
+                ),
+            ]
+        elif mode == "advanced":
+            self.tabs.setCurrentIndex(self.tabs.indexOf(self._scanner_page))
+            steps = [
+                (
+                    self.btn_scan_crop,
+                    "Ajustar bordes / color",
+                    "Corrige la perspectiva por cuatro esquinas y mejora contraste o color sin alterar la foto original.",
+                ),
+                (
+                    self.btn_prepare_output,
+                    "Preparar salida",
+                    "Elige papel DIN A o medidas personalizadas, escala, posición y giro independiente de imagen y hoja.",
+                ),
+                (
+                    self.library_tabs,
+                    "Ampliar PDF existentes",
+                    "Haz doble clic o clic derecho en un PDF para abrirlo, renombrarlo, unir borradores o añadir hojas con copia .recovery.",
+                ),
+            ]
+        else:
+            self.tabs.setCurrentIndex(self.tabs.indexOf(self._scanner_page))
+            steps = [
+                (
+                    self.btn_import_scan,
+                    "Añadir páginas",
+                    "Importa fotos o PDF, o captura hojas con la webcam.",
+                ),
+                (
+                    self.scan_files,
+                    "Ordena y revisa",
+                    "Aquí verás tus páginas. Arrastra para ordenar o pulsa Supr para quitar.",
+                ),
+                (
+                    self.btn_prepare_output,
+                    "Procesar y exportar hoja",
+                    "Pulsa Preparar salida para ajustar tamaño, rotación y guardar tu documento en PDF, JPG o PNG.",
+                ),
+                (
+                    self.library_tabs,
+                    "Mis documentos",
+                    "Tus borradores sin exportar y los PDF de tu equipo aparecen aquí.",
+                ),
+                (
+                    self.gear,
+                    "Configuración",
+                    "Aquí puedes repetir este tutorial, abrir los demás tutoriales, cambiar tema/idioma o gestionar módulos.",
+                ),
+            ]
+        dark = self.settings.value("dark", False, type=bool)
+
+        def done():
+            self._tutorial_overlay = None
+            self.settings.setValue("tutorialSeen", True)
+            self.settings.sync()
+
+        self._tutorial_overlay = TutorialOverlay(self, steps, dark=dark, on_finish=done)
+
+    # Muestra instrucciones, límites reales, portabilidad de Datos y acceso a los tutoriales.
     def help(self):
-        QMessageBox.information(
-            self,
-            i18n.tr("¿Cómo funciona?"),
+        dialog = QDialog(self)
+        dialog.setWindowTitle(i18n.tr("¿Cómo funciona?"))
+        layout = QVBoxLayout(dialog)
+        layout.setSpacing(12)
+        info = self.label(
             i18n.tr(
-                "Escanea o importa páginas, ajusta sus bordes y prepara la salida: papel, píxeles, escala y posición. En Mis documentos puedes añadir hojas a un PDF tras confirmar; queda una copia .recovery. Los PDF del dispositivo requieren permiso o elegir carpeta. Cada exportación pide destino. Procesamiento local; Android requiere Servicios de Google Play y una descarga inicial. Los pliegues fuertes y el texto oculto no se reconstruyen. Haz una copia antes de desinstalar. V3 — código disponible para uso no comercial."
-            ),
+                "Escanea o importa páginas, ajusta sus bordes y prepara la salida: papel, píxeles, escala y posición. En Mis documentos puedes añadir hojas a un PDF tras confirmar; queda una copia .recovery. Los PDF del dispositivo requieren permiso o elegir carpeta. Cada exportación pide destino. Procesamiento local; Android requiere Servicios de Google Play y una descarga inicial. Los pliegues fuertes y el texto oculto no se reconstruyen. Haz una copia antes de desinstalar. FolioScan — código disponible para uso no comercial."
+            )
+            + "\n\n"
+            + i18n.tr(
+                "Portabilidad en Windows: tus preferencias, biblioteca y módulos opcionales (Datos/Modulos) se guardan en la carpeta Datos junto al ejecutable. Si mueves solo el EXE, esos archivos no se moverán con él."
+            )
         )
+        layout.addWidget(info)
+        tutorials_row1 = QHBoxLayout()
+        tutorials_row1.addWidget(
+            self.button(
+                i18n.tr("Tutorial: Escáner"),
+                lambda: (dialog.accept(), QTimer.singleShot(0, lambda: self.start_tutorial("scanner"))),
+            )
+        )
+        tutorials_row1.addWidget(
+            self.button(
+                i18n.tr("Tutorial: Preparar salida"),
+                lambda: (dialog.accept(), QTimer.singleShot(0, lambda: self.start_tutorial("layout"))),
+            )
+        )
+        layout.addLayout(tutorials_row1)
+        tutorials_row2 = QHBoxLayout()
+        tutorials_row2.addWidget(
+            self.button(
+                i18n.tr("Tutorial: Avanzado"),
+                lambda: (dialog.accept(), QTimer.singleShot(0, lambda: self.start_tutorial("advanced"))),
+            )
+        )
+        tutorials_row2.addWidget(
+            self.button(
+                i18n.tr("Tutorial: Gestor de PDF"),
+                lambda: (dialog.accept(), QTimer.singleShot(0, lambda: self.start_tutorial("pdf"))),
+            )
+        )
+        layout.addLayout(tutorials_row2)
+        close_btn = self.button(i18n.tr("Entendido"), dialog.accept, True)
+        layout.addWidget(close_btn)
+        dialog.setMinimumWidth(460)
+        dialog.exec()
 
     # Impide cerrar durante una escritura y conserva preferencias y sesión.
     def closeEvent(self, event):

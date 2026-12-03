@@ -1,3 +1,40 @@
+# 1.0.0 — 2026-12-03
+
+Primera versión estable unificada para **Windows** y **Android** (`versionCode 14`, misma firma de publicación):
+- **Interfaz definitiva y esquinas corregidas (PC y Android):**
+  - Windows: eliminada la esquina interior saliente de `QWidget#workspace`, tabla de *Configuración de módulos* ajustada a todo el ancho con columnas redimensionables y botón *Actualizar* deshabilitado temporalmente, opción **Exportar inmediatamente** (activada por defecto) y todas las opciones activables agrupadas juntas en el menú *Configuración*.
+  - Android: retiradas las curvas sobrantes en las esquinas superiores del editor *Preparar salida*, *Mis documentos* y paneles compactos; eliminada la línea intermedia bajo las pestañas en modo horizontal/plegable; flechas de volver arriba (`↑`) asignadas al lado físico (izquierda/derecha) independientemente del orden de pestañas; botones más espaciados en la pestaña *Imagen* y `Quitar` en una sola línea.
+- **Confirmaciones y controles adicionales (Android):**
+  - Aviso desactivable al iniciar escaneo explicando el comportamiento del botón *Atrás* dentro de la cámara de Google Play Services.
+  - Confirmación al borrar una página en *Preparar salida* (desactivable para el escaneo en curso, reactivándose en cada nuevo escaneo).
+  - Reordenador de pestañas con botones **↑ Subir / ↓ Bajar** igual que en Windows.
+- **Traducciones verificadas al 100 %:** auditoría automática de los 4 tutoriales (*Escáner*, *Preparar salida*, *Avanzado*, *Gestor de PDF*) y todos los diálogos en los 11 idiomas (268 cadenas sincronizadas).
+
+# 0.6.2 — 2026-12-03
+
+- **Interfaz y esquinas pulidas (Windows y Android):**
+  - Windows: esquinas redondeadas en los paneles de pestañas (manteniendo recta la esquina superior izquierda donde encaja la pestaña), vista previa redondeada en el Gestor de PDF, tabla de *Configuración de módulos* con esquinas limpias y columnas redimensionables, margen simétrico en el panel del escáner y retirada del botón redundante *Girar 90°*.
+  - Android: editor *Preparar salida* (`LayoutDialog`) y diálogos/menús flotantes (`I18n.Builder`) completamente adaptados a la paleta azul clara/oscura, y borde completo hasta el final en *Mis documentos*.
+- **Opciones y personalización (Windows y Android):**
+  - Nuevo interruptor **Mensajes IA slop** (activado por defecto, justo encima de *¿Cómo funciona?*) para ocultar las frases decorativas (*«Del papel a tu bolsillo»*, *«Tus PDF, a tu manera»*, etc.).
+  - Nueva opción **Orden de pestañas** para reordenar *Escáner* y *Gestor de PDF* tanto en pestañas como en modo doble pantalla.
+  - Aviso de confirmación en Windows al pulsar **Buscar PDF** mostrando exactamente qué carpetas se van a explorar.
+  - Nueva acción **Unir con otros sin exportar…** en el menú de documentos de *Sin exportar* en ambas plataformas.
+- **Plegables, navegación y editor (Android):**
+  - Barra superior fija (`⚙` siempre visible al desplazarse), scroll independiente en cada mitad en modo plegable/horizontal con sus pestañas visibles arriba, y flechas flotantes de volver arriba (`↑`) a la izquierda (Escáner) y a la derecha (Gestor PDF).
+  - En *Preparar salida*: botones `←`, `→` y `Quitar` para reordenar páginas o eliminar una captura sobrante sin perder el resto del escaneo.
+- **Cuatro tutoriales guiados (Windows y Android):** añadido **Tutorial: Preparar salida** junto a *Escáner* (explicando el paso por *Sin exportar* en móvil), *Avanzado* (sin referencias a *Girar 90°*) y *Gestor de PDF*, traducidos a los 11 idiomas (`versionCode 13`, misma firma).
+
+# 0.6.0 — 2026-12-03
+
+- **Pestañas e interfaz (Windows y Android):** eliminadas las líneas residuales de las pestañas inactivas y la unión inferior de la pestaña activa en ambas plataformas, manteniendo intacta la paleta azul clara/oscura.
+- **Limpieza visual:** textos de arrastre movidos al interior de sus recuadros vacíos, estado vacío en *Mis documentos*, retirada de frases redundantes (*«Selecciona un archivo y usa las flechas...»* y *«Listo»* en reposo), botones deshabilitados cuando no aplican, tecla `Supr` para quitar elementos y divisor vertical ajustable en Windows.
+- **Editor de hoja (Android):** duplicado el botón **Girar hoja 90°** tanto en la pestaña *Hoja* como en *Imagen*.
+- **Tutorial interactivo opcional (Windows y Android):** guía paso a paso con *spotlight* en el primer arranque (siempre con botón *Saltar*) incluyendo cómo procesar una hoja y el acceso a Opciones, más **Tutorial: Avanzado** y **Tutorial: Gestor de PDF** relanzables desde *¿Cómo funciona?*, traducidos a los 11 idiomas.
+- **Gestor experimental de módulos opcionales (Windows):** nueva ventana **Configuración de módulos** en *Opciones* (tabla *Nombre / Versión / Añadido / Habilitado*, botones *Añadir*, *Eliminar*, *Actualizar*, aviso experimental opcional al abrir y almacenamiento en `Datos/Modulos`), documentación para desarrolladores en `docs/MODULES.md`, y registro modular equivalente (`ToolRegistry.java`) en Android.
+- **Soporte para móviles plegables (Android):** al abrir el teléfono (`≥ 600 dp`) se muestran a la vez el *Escáner* y el *Gestor de PDF* lado a lado, con bloqueo de acción exclusivo para evitar ventanas o selectores simultáneos en conflicto.
+- **Documentación y versionado:** consolidación de `docs/` en `docs/BUILD.md`, `docs/PRIVACY.md` y `docs/MODULES.md`, retirada de informes internos redundantes y actualización de versiones a `0.6.0` (`versionCode 12` en Android, misma firma de publicación).
+
 # 0.5.1 — 2026-12-01
 
 Windows: selección múltiple, arrastre acumulativo y filtros de entrada coherentes en las cuatro operaciones. ZIP por documento para separar/renderizar lotes. Apertura automática opcional del PDF unido. Integra el icono global y la identidad de Windows. Android: integra editor por pestañas, giros independientes y nuevo panel lateral; versionCode 11 y firma conservada.

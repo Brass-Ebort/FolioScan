@@ -67,8 +67,31 @@ public final class I18n {
 
   /** Covers titles, actions and menus as well as the main activity's labels. */
   public static class Builder extends AlertDialog.Builder {
+    private final Context ctx;
+
     public Builder(Context context) {
       super(context);
+      this.ctx = context;
+    }
+
+    @Override
+    public AlertDialog create() {
+      AlertDialog dialog = super.create();
+      if (dialog.getWindow() != null) {
+        boolean systemDark =
+            (ctx.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        boolean dark = ctx.getSharedPreferences("MainActivity", 0).getBoolean("dark", systemDark);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(android.graphics.Color.parseColor(dark ? "#1B2D44" : "#FFFFFF"));
+        bg.setStroke(
+            Math.round(ctx.getResources().getDisplayMetrics().density),
+            android.graphics.Color.parseColor(dark ? "#456584" : "#B8CBE0"));
+        bg.setCornerRadius(16 * ctx.getResources().getDisplayMetrics().density);
+        dialog.getWindow().setBackgroundDrawable(bg);
+      }
+      return dialog;
     }
 
     @Override

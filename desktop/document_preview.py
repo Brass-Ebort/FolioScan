@@ -1,7 +1,7 @@
 """Bounded-resolution PDF/image preview, with coalesced background rendering."""
 from pathlib import Path
-from PySide6.QtCore import Qt,QThread,Signal,QTimer
-from PySide6.QtGui import QPixmap,QPainter
+from PySide6.QtCore import Qt,QThread,Signal,QTimer,QRectF
+from PySide6.QtGui import QPixmap,QPainter,QPainterPath,QPen,QColor
 from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QSizePolicy
 from i18n import tr
 
@@ -41,12 +41,20 @@ class Canvas(QWidget):
         super().__init__();self.pixmap=None;self.message=tr('Selecciona un archivo para verlo')
         self.setMinimumSize(180,140);self.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
     def paintEvent(self,event):
-        painter=QPainter(self);painter.fillRect(self.rect(),self.palette().base())
+        painter=QPainter(self);painter.setRenderHint(QPainter.Antialiasing,True)
+        rect=QRectF(self.rect()).adjusted(0.5,0.5,-0.5,-0.5)
+        path=QPainterPath();path.addRoundedRect(rect,18,18)
+        painter.fillPath(path,self.palette().base())
+        dark=self.palette().window().color().lightness()<128
+        painter.setPen(QPen(QColor('#456584' if dark else '#B8CBE0'),1))
+        painter.drawPath(path)
         if self.pixmap:
+            painter.setClipPath(path)
             shown=self.pixmap.scaled(max(1,self.width()-24),max(1,self.height()-24),Qt.KeepAspectRatio,Qt.SmoothTransformation)
             painter.drawPixmap((self.width()-shown.width())//2,(self.height()-shown.height())//2,shown)
         else:
             painter.setPen(self.palette().text().color());painter.drawText(self.rect().adjusted(16,16,-16,-16),Qt.AlignCenter|Qt.TextWordWrap,self.message)
+        painter.end()
 
 
 class DocumentPreview(QWidget):

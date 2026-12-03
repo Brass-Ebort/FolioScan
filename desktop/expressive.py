@@ -1,7 +1,7 @@
 """Blue Material Expressive-inspired Qt widgets, shared by both desktop workspaces."""
 from PySide6.QtCore import Qt,QSize
-from PySide6.QtGui import QColor, QPalette, QFont, QFontMetrics
-from PySide6.QtWidgets import QApplication, QComboBox, QListView, QFrame, QProxyStyle, QStyle, QTabBar, QMenu
+from PySide6.QtGui import QColor, QPalette, QFont, QFontMetrics, QPainter
+from PySide6.QtWidgets import QApplication, QComboBox, QListView, QListWidget, QFrame, QProxyStyle, QStyle, QTabBar, QMenu
 
 
 class ListPopupStyle(QProxyStyle):
@@ -48,6 +48,7 @@ def apply_theme(window, assets):
         ('#F3F7FC','#FFFFFF','#17334F','#506782','#2167B1','#DFEBF8','#B8CBE0'))
     panel = '#20364D' if dark else '#EAF1FA'
     library = '#2D4663' if dark else '#FFFFFF'
+    disabled_ink = '#5A738E' if dark else '#8DA2B8'
     palette = QPalette()
     for role, color in [(QPalette.Window,bg),(QPalette.WindowText,ink),(QPalette.Base,surface),
             (QPalette.Text,ink),(QPalette.Button,tonal),(QPalette.ButtonText,ink),
@@ -69,8 +70,9 @@ def apply_theme(window, assets):
       QPushButton:hover {{background:{surface};border-color:{accent};}}
       QPushButton:focus {{border:2px solid {accent};}}
       QPushButton:pressed {{background:{border};}}
-      QPushButton:disabled {{color:{muted};background:{bg};}}
+      QPushButton:disabled {{color:{disabled_ink};background:{bg};border:1px solid {border};}}
       QPushButton#primary {{background:{accent};color:{'#10243C' if dark else '#FFFFFF'};border-radius:14px;}}
+      QPushButton#primary:disabled {{color:{disabled_ink};background:{bg};border:1px solid {border};}}
       QPushButton#small {{padding:3px;min-width:24px;border-radius:10px;}}
       QComboBox,QDoubleSpinBox,QSpinBox,QLineEdit {{background:{surface};border:1px solid {border};border-radius:10px;padding:6px 10px;min-height:22px;selection-background-color:{tonal};}}
       QComboBox {{padding-right:28px;}}
@@ -87,15 +89,21 @@ def apply_theme(window, assets):
       QListWidget {{background:{surface};border:1px solid {border};border-radius:16px;padding:6px;outline:0;}}
       QListWidget::item {{padding:9px;border:1px solid transparent;border-radius:9px;}}
       QListWidget::item:selected {{background:{tonal};color:{ink};border-color:{accent};}}
-      QTabWidget::pane {{border:1px solid {border};border-radius:0px;background:{panel};top:-1px;}}
+      QTableWidget {{background:{surface};border:1px solid {border};border-radius:12px;outline:0;selection-background-color:{tonal};selection-color:{ink};}}
+      QTableWidget::item {{padding:6px 10px;border-bottom:1px solid {border};}}
+      QHeaderView {{background:transparent;border:0;}}
+      QHeaderView::section {{background:{panel};color:{ink};padding:8px 10px;border:0;border-right:1px solid {border};border-bottom:1px solid {border};font-weight:600;}}
+      QHeaderView::section:first {{border-top-left-radius:11px;}}
+      QHeaderView::section:last {{border-top-right-radius:11px;border-right:0;}}
+      QTabWidget::pane {{border:1px solid {border};border-top-left-radius:0px;border-top-right-radius:12px;border-bottom-left-radius:12px;border-bottom-right-radius:12px;background:{panel};top:-1px;}}
       QTabWidget::tab-bar {{left:0px;}}
       QTabBar {{qproperty-drawBase:0;background:transparent;}}
       QTabBar::tab {{padding:10px 18px;background:{bg};border:1px solid {border};border-bottom:1px solid {border};border-top-left-radius:12px;border-top-right-radius:12px;margin-right:3px;}}
       QTabBar::tab:selected {{background:{panel};font-weight:700;border-bottom:1px solid {panel};}}
-      QTabWidget#library::pane {{background:{library};border:1px solid {border};border-radius:0px;top:-1px;}}
+      QTabWidget#library::pane {{background:{library};border:1px solid {border};border-top-left-radius:0px;border-top-right-radius:12px;border-bottom-left-radius:12px;border-bottom-right-radius:12px;top:-1px;}}
       QTabWidget#library QTabBar::tab:selected {{background:{library};border-bottom:1px solid {library};}}
-      QWidget#workspace {{background:{panel};}}
-      QListWidget#libraryList {{background:{library};border:0;border-radius:0px;}}
+      QWidget#workspace {{background:transparent;}}
+      QListWidget#libraryList {{background:transparent;border:0;}}
       QTabBar::tab:hover {{color:{accent};}}
       QMenu {{background:{surface};border:1px solid {border};padding:6px;}}
       QMenu::item {{padding:8px 18px;border-radius:8px;}}
@@ -109,6 +117,33 @@ def apply_theme(window, assets):
       QSlider::handle:horizontal {{background:{accent};width:8px;margin:-6px 0;border-radius:4px;}}
       QSplitter::handle {{background:transparent;width:8px;}}
     ''')
+
+
+class PlaceholderList(QListWidget):
+    """QListWidget with centered empty-state hint and optional Delete-key removal."""
+    def __init__(self, placeholder='', removable=False, parent=None):
+        super().__init__(parent)
+        self._placeholder = placeholder
+        self._removable = removable
+
+    def keyPressEvent(self, event):
+        if self._removable and event.key() == Qt.Key_Delete and self.currentRow() >= 0:
+            self.takeItem(self.currentRow())
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.count() == 0 and self._placeholder:
+            import i18n
+            painter = QPainter(self.viewport())
+            color = self.palette().color(QPalette.Text)
+            color.setAlpha(145)
+            painter.setPen(color)
+            rect = self.viewport().rect().adjusted(18, 12, -18, -12)
+            painter.drawText(rect, Qt.AlignCenter | Qt.TextWordWrap, i18n.tr(self._placeholder))
+            painter.end()
 
 
 class StableTabBar(QTabBar):

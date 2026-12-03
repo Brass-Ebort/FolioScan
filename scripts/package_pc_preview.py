@@ -37,7 +37,7 @@ if android_version==version:
     assert signature['apk_sha256']==hashlib.sha256(apk.read_bytes()).hexdigest()
     shutil.copy2(apk,output/f'FolioScan-{version}.apk')
 
-shutil.copy2(root/'docs/ESP/INTERFAZ_PC.md',output/'LEEME-PC.md')
+shutil.copy2(root/'README.md',output/'LEEME.md')
 for name in ['LICENSE','NOTICE','THIRD_PARTY.md','AVISO_QT_LGPL.md']:
     shutil.copy2(root/name,output/name)
 manifest=json.loads((root/'legal/qt-source-archives.json').read_text('utf-8'))
@@ -46,8 +46,8 @@ with zipfile.ZipFile(output/f'FolioScan-{version}-fuentes-bibliotecas.zip','w',z
     z.write(root/'legal/qt-source-archives.json','MANIFEST.json')
     for item in manifest:
         p=cache/item['file'];assert hashlib.sha256(p.read_bytes()).hexdigest()==item['sha256'];z.write(p,p.name)
-top=['RESUMEN_PROYECTO.txt','.gitignore','LICENSE','NOTICE','README.md','THIRD_PARTY.md','AVISO_QT_LGPL.md',
-     'INFORME_FINAL_PUBLICACION.md','INSTRUCCIONES_GITHUB.md','CONTRIBUTING.md','CHANGELOG.md',
+top=['.gitignore','LICENSE','NOTICE','README.md','THIRD_PARTY.md','AVISO_QT_LGPL.md',
+     'CONTRIBUTING.md','CHANGELOG.md',
      'build.gradle','settings.gradle','gradle.properties','Compilar.ps1','gradlew','gradlew.bat','app/build.gradle']
 entries={n:root/n for n in top}
 for directory in ['app/src','gradle','shared','docs','legal','scripts','desktop/licenses','desktop/fixtures']:

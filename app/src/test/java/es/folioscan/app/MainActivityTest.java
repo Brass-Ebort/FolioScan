@@ -86,7 +86,9 @@ public class MainActivityTest {
                 int a=((android.graphics.drawable.GradientDrawable)selected.getBackground()).getColor().getDefaultColor();
                 int b=((android.graphics.drawable.GradientDrawable)other.getBackground()).getColor().getDefaultColor();
                 ViewGroup body=(ViewGroup)selected.getParent().getParent();
-                int panel=((android.graphics.drawable.GradientDrawable)body.getChildAt(1).getBackground()).getColor().getDefaultColor();
+                View paneView=body.getChildAt(1);
+                if(paneView instanceof android.widget.ScrollView) paneView=((ViewGroup)paneView).getChildAt(0);
+                int panel=((android.graphics.drawable.GradientDrawable)paneView.getBackground()).getColor().getDefaultColor();
                 assertEquals(panel,a);assertNotEquals(a,b);
                 assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(((TextView)selected).getCurrentTextColor(),a)>=4.5);
                 other.performClick();assertTrue(find(activity.getWindow().getDecorView(),"Gestor de PDF").isSelected());

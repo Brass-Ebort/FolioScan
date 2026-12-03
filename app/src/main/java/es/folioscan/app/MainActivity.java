@@ -38,6 +38,13 @@ public class MainActivity extends ComponentActivity {
   private ActivityResultLauncher<String[]> toolPicker;
   private ActivityResultLauncher<String> toolPdfExport, toolZipExport;
   private Button saveTool;
+  private Button settingsBtn, scanTabBtn, pdfTabBtn;
+  private View libraryTabsView, pdfToolsBox;
+  private TutorialOverlay tutorialOverlay;
+  private boolean tutorialScheduled;
+  private boolean dualPane;
+  private boolean actionLocked;
+  private TextView docsHeader;
   private ActivityResultLauncher<IntentSenderRequest> scannerLauncher;
   private ActivityResultLauncher<String> pdfExport;
   private ActivityResultLauncher<Uri> photosExport;
@@ -152,7 +159,7 @@ public class MainActivity extends ComponentActivity {
     model.status.observe(
         this,
         message -> {
-          status.setText(I18n.t(message));
+          updateStatus(message);
           if (scan != null) scan.setEnabled(!model.busy);
           updateTool();
           refresh();
@@ -261,15 +268,20 @@ public class MainActivity extends ComponentActivity {
     scan = null;
     list = null;
     saveTool = null;
-    ScrollView scroll = new ScrollView(this);
-    scroll.setFillViewport(true);
-    scroll.setBackgroundColor(PAPER);
-    LinearLayout body = new LinearLayout(this);
-    body.setOrientation(LinearLayout.VERTICAL);
-    body.setPadding(dp(24), dp(20), dp(24), dp(24));
-    scroll.addView(body);
+    libraryTabsView = null;
+    pdfToolsBox = null;
+    if (tutorialOverlay != null) {
+      tutorialOverlay.finish();
+      tutorialOverlay = null;
+    }
+    android.widget.FrameLayout rootFrame = new android.widget.FrameLayout(this);
+    rootFrame.setBackgroundColor(PAPER);
+    LinearLayout shell = new LinearLayout(this);
+    shell.setOrientation(LinearLayout.VERTICAL);
+    shell.setPadding(dp(18), dp(14), dp(18), dp(12));
+    rootFrame.addView(shell, new android.widget.FrameLayout.LayoutParams(-1, -1));
     ViewCompat.setOnApplyWindowInsetsListener(
-        scroll,
+        rootFrame,
         (view, insets) -> {
           androidx.core.graphics.Insets bars =
               insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -278,6 +290,56 @@ public class MainActivity extends ComponentActivity {
         });
     Button settings = button("⚙", false, this::settings);
     settings.setContentDescription(I18n.t("Ajustes"));
+    settingsBtn = settings;
+    settings.setPadding(0, 0, 0, 0);
+    dualPane = getResources().getConfiguration().screenWidthDp >= 600;
+    boolean pdfFirst = "pdf,scanner".equals(getPreferences(0).getString("tabOrder", "scanner,pdf"));
+    status = text("", 14, ACCENT, false);
+    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    updateStatus(model.status.getValue());
+    if (dualPane) {
+      // Modo plegable abierto / horizontal: cabecera fija + dos ScrollView independientes con sus pestañas.
+      scanTabBtn = null;
+      pdfTabBtn = null;
+      LinearLayout header = new LinearLayout(this);
+      header.setGravity(Gravity.CENTER_VERTICAL);
+      LinearLayout.LayoutParams gearParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+      gearParams.setMarginEnd(dp(12));
+      header.addView(settings, gearParams);
+      header.addView(text("FolioScan", 20, INK, true));
+      LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(-1, -2);
+      headerLp.bottomMargin = dp(10);
+      shell.addView(header, headerLp);
+
+      LinearLayout columns = new LinearLayout(this);
+      columns.setOrientation(LinearLayout.HORIZONTAL);
+      ScrollView leftScroll = new ScrollView(this);
+      leftScroll.setFillViewport(true);
+      ScrollView rightScroll = new ScrollView(this);
+      rightScroll.setFillViewport(true);
+
+      LinearLayout leftCol = buildDualColumn(pdfFirst ? "Gestor de PDF" : "Escáner", !pdfFirst, true);
+      LinearLayout rightCol = buildDualColumn(pdfFirst ? "Escáner" : "Gestor de PDF", pdfFirst, false);
+      leftScroll.addView(leftCol);
+      rightScroll.addView(rightCol);
+
+      LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1);
+      leftLp.setMarginEnd(dp(8));
+      LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -1, 1);
+      rightLp.setMarginStart(dp(8));
+      columns.addView(leftScroll, leftLp);
+      columns.addView(rightScroll, rightLp);
+      shell.addView(columns, new LinearLayout.LayoutParams(-1, 0, 1));
+
+      attachScrollTopArrow(rootFrame, leftScroll, true, !pdfFirst);
+      attachScrollTopArrow(rootFrame, rightScroll, false, pdfFirst);
+
+      setContentView(rootFrame);
+      refresh();
+      maybeScheduleFirstTutorial(rootFrame);
+      return;
+    }
+    // Modo teléfono compacto: barra superior fija (⚙ + pestañas) y contenido desplazable debajo.
     LinearLayout tabs = new LinearLayout(this);
     Button scanTab =
         button(
@@ -295,99 +357,243 @@ public class MainActivity extends ComponentActivity {
               tab = 1;
               buildUi();
             });
+    scanTabBtn = scanTab;
+    pdfTabBtn = pdfTab;
     styleTab(scanTab, tab == 0, true);
     styleTab(pdfTab, tab == 1, true);
-    settings.setPadding(0, 0, 0, 0);
     LinearLayout.LayoutParams gearParams = new LinearLayout.LayoutParams(dp(48), dp(48));
     gearParams.setMarginEnd(dp(12));
     tabs.addView(settings, gearParams);
-    tabs.addView(scanTab, new LinearLayout.LayoutParams(0, dp(48), 1));
-    tabs.addView(pdfTab, new LinearLayout.LayoutParams(0, dp(48), 1));
-    body.addView(tabs);
-    // The selected tab and its workspace share one surface, like the PC edition.
-    LinearLayout workspace = new LinearLayout(this);
-    workspace.setOrientation(LinearLayout.VERTICAL);
-    workspace.setPadding(dp(12), dp(4), dp(12), dp(12));
-    GradientDrawable frame = background(PANEL, 0);
-    frame.setStroke(dp(1), Color.parseColor(dark ? "#456584" : "#B8CBE0"));
-    workspace.setBackground(frame);
-    body.addView(workspace, new LinearLayout.LayoutParams(-1, -2));
-    body = workspace;
-    // El título respira bajo la navegación, también al cambiar al gestor PDF.
-    View tabSpacing = new View(this);
-    body.addView(tabSpacing, new LinearLayout.LayoutParams(-1, dp(20)));
-    status = text(model.status.getValue() == null ? "" : model.status.getValue(), 14, ACCENT, false);
-    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    if (tab == 1) {
-      body.addView(text("Tus PDF,\na tu manera.", 34, INK, true));
+    if (pdfFirst) {
+      tabs.addView(pdfTab, new LinearLayout.LayoutParams(0, dp(48), 1));
+      tabs.addView(scanTab, new LinearLayout.LayoutParams(0, dp(48), 1));
+    } else {
+      tabs.addView(scanTab, new LinearLayout.LayoutParams(0, dp(48), 1));
+      tabs.addView(pdfTab, new LinearLayout.LayoutParams(0, dp(48), 1));
+    }
+    tabs.setOutlineProvider(null);
+    tabs.setTranslationZ(dp(1));
+    shell.addView(tabs);
 
-      body.addView(button("Unir varios PDF", false, () -> pick("merge")));
-      body.addView(button("Separar PDF en páginas · ZIP", false, () -> pick("split")));
-      body.addView(button("PDF a imágenes JPG · ZIP", false, () -> pick("render")));
-      body.addView(button("Imágenes a PDF", false, () -> pick("images")));
-      body.addView(status);
-      saveTool =
-          button(
-              "Guardar resultado…",
-              true,
-              () -> {
-                File result = model.toolResult.getValue();
-                if (result == null || model.busy) return;
-                pendingToolExport = result.getPath();
-                if (result.getName().endsWith(".zip")) toolZipExport.launch(result.getName());
-                else toolPdfExport.launch(result.getName());
-              });
-      body.addView(saveTool);
-      updateTool();
-      body.addView(
-          text("Selecciona un archivo y usa las flechas para cambiar el orden.", 13, MUTED, false));
-      setContentView(scroll);
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    LinearLayout workspace = makeWorkspaceFrame(false);
+    LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1);
+    scrollLp.topMargin = -dp(1);
+    scroll.addView(workspace);
+    shell.addView(scroll, scrollLp);
+    View tabSpacing = new View(this);
+    workspace.addView(tabSpacing, new LinearLayout.LayoutParams(-1, dp(12)));
+    if (tab == 1) {
+      populatePdfPane(workspace, true);
+      attachScrollTopArrow(rootFrame, scroll, false, false);
+      setContentView(rootFrame);
       return;
     }
-    TextView headline = text("Del papel a tu bolsillo.", 26, INK, true);
-    headline.setSingleLine(true);
-    headline.setAutoSizeTextTypeUniformWithConfiguration(
-        14, 26, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-    body.addView(headline);
+    populateScannerPane(workspace, true);
+    attachScrollTopArrow(rootFrame, scroll, true, true);
+    setContentView(rootFrame);
+    refresh();
+    maybeScheduleFirstTutorial(rootFrame);
+  }
+
+  private LinearLayout buildDualColumn(String tabTitle, boolean isScanner, boolean attachStatus) {
+    LinearLayout col = new LinearLayout(this);
+    col.setOrientation(LinearLayout.VERTICAL);
+    Button headerTab = button(tabTitle, true, () -> {});
+    styleTab(headerTab, true, true);
+    headerTab.setClickable(false);
+    LinearLayout tabRow = new LinearLayout(this);
+    tabRow.setOutlineProvider(null);
+    tabRow.setTranslationZ(dp(1));
+    tabRow.addView(headerTab, new LinearLayout.LayoutParams(dp(160), dp(42)));
+    col.addView(tabRow);
+    LinearLayout pane = makeWorkspaceFrame(true);
+    LinearLayout.LayoutParams paneLp = new LinearLayout.LayoutParams(-1, -2);
+    paneLp.topMargin = -dp(1);
+    if (isScanner) populateScannerPane(pane, attachStatus);
+    else populatePdfPane(pane, attachStatus);
+    col.addView(pane, paneLp);
+    return col;
+  }
+
+  // Botón flotante para volver arriba rápido (izquierda para Escáner, derecha para Gestor PDF).
+  private void attachScrollTopArrow(
+      android.widget.FrameLayout rootFrame,
+      ScrollView scrollView,
+      boolean leftSide,
+      boolean trackDocsHeader) {
+    Button arrow = button("↑", true, () -> scrollView.smoothScrollTo(0, 0));
+    arrow.setTextSize(18);
+    arrow.setPadding(0, 0, 0, 0);
+    arrow.setVisibility(View.GONE);
+    android.widget.FrameLayout.LayoutParams lp =
+        new android.widget.FrameLayout.LayoutParams(dp(44), dp(44));
+    lp.gravity = Gravity.BOTTOM | (leftSide ? Gravity.START : Gravity.END);
+    lp.setMargins(dp(16), 0, dp(16), dp(20));
+    rootFrame.addView(arrow, lp);
+    scrollView.setOnScrollChangeListener(
+        (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+          int threshold =
+              (trackDocsHeader && docsHeader != null && docsHeader.getTop() > 0)
+                  ? docsHeader.getTop()
+                  : dp(120);
+          arrow.setVisibility(scrollY > threshold ? View.VISIBLE : View.GONE);
+        });
+  }
+
+  private LinearLayout makeWorkspaceFrame(boolean roundTopRight) {
+    LinearLayout workspace = new LinearLayout(this);
+    workspace.setOrientation(LinearLayout.VERTICAL);
+    workspace.setPadding(dp(12), dp(12), dp(12), dp(12));
+    GradientDrawable frame = new GradientDrawable();
+    frame.setColor(PANEL);
+    float tr = roundTopRight ? dp(12) : 0;
+    frame.setCornerRadii(new float[] {0, 0, tr, tr, dp(12), dp(12), dp(12), dp(12)});
+    frame.setStroke(dp(1), Color.parseColor(dark ? "#456584" : "#B8CBE0"));
+    workspace.setBackground(frame);
+    return workspace;
+  }
+
+  private boolean showIaSlop() {
+    return getPreferences(0).getBoolean("iaSlopMessages", true);
+  }
+
+  private void populatePdfPane(LinearLayout target, boolean attachStatus) {
+    if (showIaSlop()) {
+      target.addView(text("Tus PDF,\na tu manera.", 30, INK, true));
+    }
+    LinearLayout toolsBox = new LinearLayout(this);
+    toolsBox.setOrientation(LinearLayout.VERTICAL);
+    for (ToolRegistry.ToolSpec tool : buildPdfTools().all()) {
+      toolsBox.addView(button(tool.title, false, tool.action));
+    }
+    pdfToolsBox = toolsBox;
+    target.addView(toolsBox);
+    if (attachStatus) target.addView(status);
+    saveTool =
+        button(
+            "Guardar resultado…",
+            true,
+            () -> {
+              File result = model.toolResult.getValue();
+              if (result == null || !tryAcquireActionLock()) return;
+              pendingToolExport = result.getPath();
+              if (result.getName().endsWith(".zip")) toolZipExport.launch(result.getName());
+              else toolPdfExport.launch(result.getName());
+            });
+    target.addView(saveTool);
+    updateTool();
+  }
+
+  private void populateScannerPane(LinearLayout target, boolean attachStatus) {
+    if (showIaSlop()) {
+      TextView headline = text("Del papel a tu bolsillo.", 26, INK, true);
+      headline.setSingleLine(true);
+      headline.setAutoSizeTextTypeUniformWithConfiguration(
+          14, 26, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+      target.addView(headline);
+    }
 
     LinearLayout hero = new LinearLayout(this);
     hero.setOrientation(LinearLayout.VERTICAL);
     hero.setPadding(dp(20), dp(16), dp(20), dp(16));
     hero.setBackground(background(CARD, 24));
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-    hp.setMargins(0, dp(24), 0, dp(16));
-    body.addView(hero, hp);
-    hero.addView(text("Una hoja o un documento entero", 21, INK, true));
-    hero.addView(
-        text(
-            "Captura hasta 50 páginas. Revisa los bordes, gira, ordena y mejora cada imagen antes"
-                + " de guardar.",
-            15,
-            INK,
-            false));
+    hp.setMargins(0, dp(16), 0, dp(16));
+    target.addView(hero, hp);
+    if (showIaSlop()) {
+      hero.addView(text("Una hoja o un documento entero", 21, INK, true));
+      hero.addView(
+          text(
+              "Captura hasta 50 páginas. Revisa los bordes, gira, ordena y mejora cada imagen antes"
+                  + " de guardar.",
+              15,
+              INK,
+              false));
+    }
 
     scan = button("＋  Escanear hojas", true, this::startScan);
     hero.addView(scan);
     scan.setEnabled(!model.busy);
-    body.addView(status);
-    body.addView(text("Mis documentos", 25, INK, true));
-    addLibraryTabs(body);
+    if (attachStatus) target.addView(status);
+    docsHeader = text("Mis documentos", 25, INK, true);
+    target.addView(docsHeader);
+    addLibraryTabs(target);
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
-    list.setBackground(background(LIBRARY, 0));
+    GradientDrawable listFrame = new GradientDrawable();
+    listFrame.setColor(LIBRARY);
+    listFrame.setCornerRadii(new float[] {0, 0, 0, 0, dp(12), dp(12), dp(12), dp(12)});
+    listFrame.setStroke(dp(1), Color.parseColor(dark ? "#456584" : "#B8CBE0"));
+    list.setBackground(listFrame);
     list.setPadding(dp(8), dp(8), dp(8), dp(8));
-    body.addView(list);
-    setContentView(scroll);
-    refresh();
+    LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(-1, -2);
+    listLp.topMargin = -dp(1);
+    target.addView(list, listLp);
+  }
+
+  private void maybeScheduleFirstTutorial(View anchor) {
+    if (!tutorialScheduled && !getPreferences(0).getBoolean("tutorialSeen", false)) {
+      tutorialScheduled = true;
+      anchor.post(() -> startTutorial("scanner"));
+    }
+  }
+
+  // Evita abrir dos ventanas o selectores simultáneos desde ambos paneles en modo plegable.
+  private boolean tryAcquireActionLock() {
+    if (actionLocked || model.busy || isFinishing() || isDestroyed()) return false;
+    actionLocked = true;
+    return true;
+  }
+
+  private void releaseActionLock() {
+    actionLocked = false;
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (!model.busy) releaseActionLock();
   }
 
   // Solicita la interfaz de escaneo de Google Play y limita la sesión a 50 páginas.
   private void startScan() {
-    if (model.busy) return;
+    if (!tryAcquireActionLock()) return;
+    if (!getPreferences(0).getBoolean("hideScanBackWarning", false)) {
+      LinearLayout box = new LinearLayout(this);
+      box.setOrientation(LinearLayout.VERTICAL);
+      box.setPadding(dp(20), dp(12), dp(20), dp(4));
+      box.addView(text(
+          "Aviso del escáner de Google: si añades una foto extra dentro de la cámara y sales atrás, el escáner de Google puede descartar toda la sesión actual. Si capturas una hoja de más, termina el escaneo y bórrala después en Preparar salida.",
+          14,
+          INK,
+          false));
+      android.widget.CheckBox hideBox = new android.widget.CheckBox(this);
+      hideBox.setText(I18n.t("No volver a mostrar"));
+      hideBox.setTextColor(INK);
+      box.addView(hideBox);
+      android.app.AlertDialog warn = new I18n.Builder(this)
+          .setTitle("Escanear hojas")
+          .setView(box)
+          .setNegativeButton("Cancelar", (d, w) -> releaseActionLock())
+          .setPositiveButton("Continuar", (d, w) -> {
+            if (hideBox.isChecked()) getPreferences(0).edit().putBoolean("hideScanBackWarning", true).apply();
+            launchGoogleScanner();
+          })
+          .create();
+      warn.setOnCancelListener(d -> releaseActionLock());
+      warn.show();
+      return;
+    }
+    launchGoogleScanner();
+  }
+
+  private void launchGoogleScanner() {
     scanFormat = "Original";
     model.busy = true;
     scan.setEnabled(false);
-    status.setText(I18n.t("Abriendo cámara…"));
+    updateStatus("Abriendo cámara…");
     GmsDocumentScannerOptions options =
         new GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
@@ -464,11 +670,11 @@ public class MainActivity extends ComponentActivity {
 
   // Abre las acciones del documento interno seleccionado.
   private void options(File dir) {
-    if (model.busy) {
-      Toast.makeText(this, I18n.t("Espera a que termine el guardado"), Toast.LENGTH_SHORT).show();
+    if (!tryAcquireActionLock()) {
+      if (model.busy) Toast.makeText(this, I18n.t("Espera a que termine el guardado"), Toast.LENGTH_SHORT).show();
       return;
     }
-    new I18n.Builder(this)
+    android.app.AlertDialog dialog = new I18n.Builder(this)
         .setTitle(dir.getName())
         .setItems(
             new String[] {
@@ -480,9 +686,11 @@ public class MainActivity extends ComponentActivity {
               "Cambiar nombre",
               "Eliminar",
               "Añadir hojas",
-              "Preparar salida"
+              "Preparar salida",
+              "Unir con otros sin exportar…"
             },
-            (dialog, which) -> {
+            (d, which) -> {
+              releaseActionLock();
               switch (which) {
                 case 0:
                   openPdf(dir);
@@ -518,7 +726,61 @@ public class MainActivity extends ComponentActivity {
                   if (!new File(dir, ".extended").exists()) editLayout(dir);
                   else message("El PDF ampliado conserva sus páginas. Exporta el PDF completo.");
                   break;
+                case 9:
+                  mergeUnexportedDrafts(dir);
+                  break;
               }
+            })
+        .create();
+    dialog.setOnCancelListener(d -> releaseActionLock());
+    dialog.show();
+  }
+
+  // Permite seleccionar varios borradores de Sin exportar y unirlos en un único PDF.
+  private void mergeUnexportedDrafts(File current) {
+    File[] drafts =
+        model
+            .root()
+            .listFiles(
+                file ->
+                    file.isDirectory()
+                        && !file.getName().startsWith(".")
+                        && new File(file, "Documento.pdf").isFile()
+                        && !new File(file, ".exported").exists());
+    if (drafts == null || drafts.length < 2) {
+      message("Selecciona al menos dos documentos.");
+      return;
+    }
+    Arrays.sort(drafts, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+    String[] names = new String[drafts.length];
+    boolean[] checked = new boolean[drafts.length];
+    for (int i = 0; i < drafts.length; i++) {
+      names[i] = drafts[i].getName();
+      checked[i] = drafts[i].equals(current);
+    }
+    new I18n.Builder(this)
+        .setTitle("Unir con otros sin exportar…")
+        .setMultiChoiceItems(names, checked, (d, which, isChecked) -> checked[which] = isChecked)
+        .setNegativeButton("Cancelar", null)
+        .setPositiveButton(
+            "Unir varios PDF",
+            (d, w) -> {
+              List<Uri> uris = new ArrayList<>();
+              for (int i = 0; i < drafts.length; i++) {
+                if (checked[i]) {
+                  File pdf = new File(drafts[i], "Documento.pdf");
+                  if (pdf.isFile()) uris.add(uri(pdf));
+                }
+              }
+              if (uris.size() < 2) {
+                message("Selecciona al menos dos documentos.");
+                return;
+              }
+              if (!dualPane) {
+                tab = 1;
+                buildUi();
+              }
+              model.processPdf("merge", uris, "Original");
             })
         .show();
   }
@@ -640,11 +902,12 @@ public class MainActivity extends ComponentActivity {
 
   // Abre el panel lateral de ajustes; tocar fuera o volver lo cierra.
   private void settings() {
-    if (model.busy) {
-      message("Espera a que termine la operación actual.");
+    if (!tryAcquireActionLock()) {
+      if (model.busy) message("Espera a que termine la operación actual.");
       return;
     }
     android.app.Dialog drawer = new android.app.Dialog(this, dark ? R.style.DarkTheme : R.style.AppTheme);
+    drawer.setOnDismissListener(d -> releaseActionLock());
     drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout panel = new LinearLayout(this);
     panel.setOrientation(LinearLayout.VERTICAL);
@@ -691,6 +954,19 @@ public class MainActivity extends ComponentActivity {
           .setNegativeButton("Cancelar", null)
           .setPositiveButton("Activar", (d,w) -> setSearchScope(true)).show();
     }));
+    panel.addView(button("Orden de pestañas", false, () -> {
+      drawer.dismiss();
+      openTabOrderDialog();
+    }));
+    boolean slopOn = showIaSlop();
+    panel.addView(button(
+        (slopOn ? "✓ " : "✗ ") + I18n.t("Mensajes IA slop"),
+        false,
+        () -> {
+          getPreferences(0).edit().putBoolean("iaSlopMessages", !slopOn).apply();
+          drawer.dismiss();
+          buildUi();
+        }));
     panel.addView(
         button(
             "¿Cómo funciona?",
@@ -773,8 +1049,8 @@ public class MainActivity extends ComponentActivity {
   }
 
   private void pick(String action) {
-    if (model.busy) {
-      message("Espera a que termine la operación actual.");
+    if (!tryAcquireActionLock()) {
+      if (model.busy) message("Espera a que termine la operación actual.");
       return;
     }
     operation = action;
@@ -895,6 +1171,7 @@ public class MainActivity extends ComponentActivity {
       styleTab(b, libraryTab == index);
       tabs.addView(b, new LinearLayout.LayoutParams(0, dp(48), 1));
     }
+    libraryTabsView = tabs;
     body.addView(tabs);
   }
 
@@ -1065,6 +1342,7 @@ public class MainActivity extends ComponentActivity {
   // Abre el editor posterior al escaneo y entrega sus ajustes al trabajador.
   private void editLayout(File dir) {
     if (ScanModel.images(dir).length == 0) return;
+    actionLocked = true;
     LayoutDialog editor =
         new LayoutDialog(
             this,
@@ -1082,6 +1360,7 @@ public class MainActivity extends ComponentActivity {
                       refresh();
                     }));
     editor.setOnCancelListener(d -> appendTarget = null);
+    editor.setOnDismissListener(d -> releaseActionLock());
     editor.show();
   }
 
@@ -1139,15 +1418,189 @@ public class MainActivity extends ComponentActivity {
         });
   }
 
-  // Explica uso, privacidad, recuperación y límites del reconocimiento de documentos.
+  // Permite reordenar las pestañas subiendo o bajando cada elemento, igual que en PC.
+  private void openTabOrderDialog() {
+    List<String> order = new ArrayList<>();
+    String raw = getPreferences(0).getString("tabOrder", "scanner,pdf");
+    for (String part : raw.split(",")) {
+      if (("scanner".equals(part) || "pdf".equals(part)) && !order.contains(part)) order.add(part);
+    }
+    if (!order.contains("scanner")) order.add("scanner");
+    if (!order.contains("pdf")) order.add("pdf");
+    final int[] selected = {0};
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(dp(18), dp(12), dp(18), dp(8));
+    LinearLayout rows = new LinearLayout(this);
+    rows.setOrientation(LinearLayout.VERTICAL);
+    box.addView(rows);
+    Runnable renderRows = new Runnable() {
+      @Override public void run() {
+        rows.removeAllViews();
+        for (int i = 0; i < order.size(); i++) {
+          final int idx = i;
+          String title = "scanner".equals(order.get(i)) ? "Escáner" : "Gestor de PDF";
+          Button item = button((idx + 1) + ". " + I18n.t(title), idx == selected[0], () -> {
+            selected[0] = idx;
+            this.run();
+          });
+          rows.addView(item);
+        }
+      }
+    };
+    renderRows.run();
+    LinearLayout controls = new LinearLayout(this);
+    LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+    btnLp.setMargins(dp(4), dp(8), dp(4), 0);
+    controls.addView(button("↑ Subir", false, () -> {
+      if (selected[0] > 0) {
+        String tmp = order.get(selected[0] - 1);
+        order.set(selected[0] - 1, order.get(selected[0]));
+        order.set(selected[0], tmp);
+        selected[0]--;
+        renderRows.run();
+      }
+    }), btnLp);
+    controls.addView(button("↓ Bajar", false, () -> {
+      if (selected[0] + 1 < order.size()) {
+        String tmp = order.get(selected[0] + 1);
+        order.set(selected[0] + 1, order.get(selected[0]));
+        order.set(selected[0], tmp);
+        selected[0]++;
+        renderRows.run();
+      }
+    }), btnLp);
+    box.addView(controls);
+    new I18n.Builder(this)
+        .setTitle("Orden de pestañas")
+        .setView(box)
+        .setNegativeButton("Cancelar", null)
+        .setPositiveButton("Guardar", (d, w) -> {
+          getPreferences(0).edit().putString("tabOrder", String.join(",", order)).apply();
+          buildUi();
+        })
+        .show();
+  }
+
+  private ToolRegistry buildPdfTools() {
+    ToolRegistry registry = new ToolRegistry();
+    registry.register(new ToolRegistry.ToolSpec("merge", "Unir varios PDF", false, () -> pick("merge")));
+    registry.register(new ToolRegistry.ToolSpec("split", "Separar PDF en páginas · ZIP", false, () -> pick("split")));
+    registry.register(new ToolRegistry.ToolSpec("render", "PDF a imágenes JPG · ZIP", false, () -> pick("render")));
+    registry.register(new ToolRegistry.ToolSpec("images", "Imágenes a PDF", false, () -> pick("images")));
+    return registry;
+  }
+
+  private void updateStatus(String message) {
+    if (status == null) return;
+    boolean idle = message == null || message.trim().isEmpty() || "Listo".equals(message);
+    status.setText(idle ? "" : I18n.t(message));
+    status.setVisibility(idle && !model.busy ? View.GONE : View.VISIBLE);
+  }
+
+  // Lanza el tutorial interactivo guiado (scanner, layout, advanced o pdf).
+  private void startTutorial(String mode) {
+    boolean pdfMode = "pdf".equals(mode);
+    boolean advMode = "advanced".equals(mode);
+    boolean layoutMode = "layout".equals(mode);
+    if (!dualPane) {
+      int targetTab = pdfMode ? 1 : 0;
+      if (tab != targetTab) {
+        tab = targetTab;
+        buildUi();
+      }
+    }
+    View root = findViewById(android.R.id.content);
+    if (root == null) return;
+    root.post(() -> {
+      if (isFinishing() || isDestroyed()) return;
+      List<TutorialOverlay.Step> steps = new ArrayList<>();
+      if (pdfMode) {
+        steps.add(new TutorialOverlay.Step(
+            pdfToolsBox,
+            "Elegir operación",
+            "Elige la operación que necesitas: unir PDF, separar páginas, pasar a JPG o crear PDF."));
+        steps.add(new TutorialOverlay.Step(
+            dualPane ? scan : scanTabBtn,
+            "Escáner",
+            "Pulsa aquí para escanear una o varias hojas con la cámara."));
+        steps.add(new TutorialOverlay.Step(
+            settingsBtn,
+            "Configuración",
+            "Aquí puedes cambiar el tema, el idioma, la carpeta o repetir este tutorial."));
+      } else if (layoutMode) {
+        steps.add(new TutorialOverlay.Step(
+            scan,
+            "Preparar salida",
+            "Al terminar de escanear se abre el editor Preparar salida con las pestañas Hoja, Imagen, Posición y Salida."));
+        steps.add(new TutorialOverlay.Step(
+            libraryTabsView,
+            "Reordenar y exportar",
+            "Dentro del editor puedes girar hoja e imagen por separado, mover o quitar páginas sobrantes con ← → y elegir PDF, JPG o PNG."));
+      } else if (advMode) {
+        steps.add(new TutorialOverlay.Step(
+            scan,
+            "Ajustar bordes / color",
+            "El escáner permite capturar hasta 50 páginas, ajustar bordes y mejorar contraste o color antes de guardar."));
+        steps.add(new TutorialOverlay.Step(
+            libraryTabsView,
+            "Ampliar y unir borradores",
+            "Pulsa un PDF en Mis documentos para añadirle hojas con copia de recuperación o unir varios borradores sin exportar."));
+        steps.add(new TutorialOverlay.Step(
+            settingsBtn,
+            "Configuración",
+            "Desde Configuración puedes cambiar la carpeta de búsqueda, activar el análisis amplio, ordenar pestañas o repetir los tutoriales."));
+      } else {
+        steps.add(new TutorialOverlay.Step(
+            scan,
+            "Escanear hojas",
+            "Pulsa aquí para escanear una o varias hojas con la cámara."));
+        steps.add(new TutorialOverlay.Step(
+            libraryTabsView,
+            "Sin exportar",
+            "Los escaneos que prepares aparecen en Sin exportar; pulsa en uno para abrirlo, guardarlo o compartirlo definitivamente."));
+        steps.add(new TutorialOverlay.Step(
+            dualPane ? pdfToolsBox : pdfTabBtn,
+            "Gestor de PDF",
+            "Cambia a esta pestaña para unir, separar o convertir archivos PDF."));
+        steps.add(new TutorialOverlay.Step(
+            settingsBtn,
+            "Configuración",
+            "Aquí puedes cambiar el tema, el idioma, la carpeta o repetir este tutorial."));
+      }
+      if (tutorialOverlay != null) tutorialOverlay.finish();
+      tutorialOverlay = new TutorialOverlay(this, steps, dark, () -> {
+        tutorialOverlay = null;
+        getPreferences(0).edit().putBoolean("tutorialSeen", true).apply();
+      });
+    });
+  }
+
+  // Explica uso, privacidad, recuperación, límites y acceso a los cuatro tutoriales guiados.
   private void showInfo() {
-    message(
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(dp(20), dp(12), dp(20), dp(8));
+    box.addView(text(
         "Escanea o importa páginas, ajusta sus bordes y prepara la salida: papel, píxeles, escala y"
             + " posición. En Mis documentos puedes añadir hojas a un PDF tras confirmar; queda una"
             + " copia .recovery. Los PDF del dispositivo requieren permiso o elegir carpeta. Cada"
             + " exportación pide destino. Procesamiento local; Android requiere Servicios de Google"
             + " Play y una descarga inicial. Los pliegues fuertes y el texto oculto no se"
-            + " reconstruyen. Haz una copia antes de desinstalar. V3 — código disponible para uso"
-            + " no comercial.");
+            + " reconstruyen. Haz una copia antes de desinstalar. FolioScan — código disponible para uso"
+            + " no comercial.",
+        14,
+        INK,
+        false));
+    android.app.AlertDialog dialog = new I18n.Builder(this)
+        .setTitle("¿Cómo funciona?")
+        .setView(box)
+        .setPositiveButton("Entendido", null)
+        .create();
+    box.addView(button("Tutorial: Escáner", false, () -> { dialog.dismiss(); startTutorial("scanner"); }));
+    box.addView(button("Tutorial: Preparar salida", false, () -> { dialog.dismiss(); startTutorial("layout"); }));
+    box.addView(button("Tutorial: Avanzado", false, () -> { dialog.dismiss(); startTutorial("advanced"); }));
+    box.addView(button("Tutorial: Gestor de PDF", false, () -> { dialog.dismiss(); startTutorial("pdf"); }));
+    dialog.show();
   }
 }

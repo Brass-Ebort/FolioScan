@@ -1,7 +1,7 @@
 {
-  "version": "0.5.1",
-  "date": "2026-12-02",
-  "automated_tests": 32,
+  "version": "1.0.0",
+  "date": "2026-12-03",
+  "automated_tests": 33,
   "passed": true,
   "scope": [
     "unit_and_integration_tests",
@@ -26,9 +26,9 @@
   "source_hashes": {
     "desktop/core.py": "192012421a0597b0b8aade32b70b6680902d90e600fc5f3fcf72908035c5a8fd",
     "desktop/modern_editor.py": "4041ee57d0b4ff8e8f52497e49aa8ec105104dd21e39d699b1cfb71963bbd07e",
-    "desktop/document_preview.py": "d5257278dcb161fb2bd60ef4b3a123f24ff43b701593f468dfbb1118156ade9f",
-    "desktop/expressive.py": "ebfe904d03e4e3137bff0409a6361084bf4ef36353fe8efa855bae245b5d2007",
-    "desktop/v3.py": "583af6d5a996e82745f7ffab6a3732c48ce922eee5c1db4031d364acaeceaebc",
+    "desktop/document_preview.py": "8e6d4bcd853df4f2c8471e20350cce3a737aad4a97c0a292d1632bdb4b7a3784",
+    "desktop/expressive.py": "3c47d1d32d13aaad805d8998587a1b5dc9075713b07e590e847613e786e3af45",
+    "desktop/v3.py": "8a253e8eb203d4fceda93019443bc857451030c273dd8a5d13a4477625a65cd1",
     "desktop/app.py": "dcef1b29c04f71a0f69af8b66d5bf1586948817a85c891fc66ed960bc19188b5"
   }
 }

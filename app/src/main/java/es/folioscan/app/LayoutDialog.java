@@ -10,13 +10,18 @@ import java.util.function.Consumer;
 
 /** Post-scan layout editor. Each page has independent scale and translation. */
 public final class LayoutDialog extends Dialog {
-  private final File[] files;
-  private final LayoutSpec[] pages;
+  private File[] files;
+  private LayoutSpec[] pages;
+  private final File dir;
   private final Consumer<LayoutSpec[]> saved;
+  private final boolean dark;
+  private final int paperColor, panelColor, cardColor, softColor, accentColor, accentInk, inkColor, borderColor;
   private int index;
   private boolean loading;
+  private boolean skipDeleteWarning;
   private Preview preview;
   private TextView number;
+  private Button removePageBtn, moveLeftBtn, moveRightBtn;
   private Spinner format, output;
   private EditText width, height, pw, ph;
   private SeekBar zoom, x, y;
@@ -27,6 +32,17 @@ public final class LayoutDialog extends Dialog {
     super(a, a.getPreferences(0).getBoolean("dark",(a.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES) ? R.style.DarkTheme : R.style.AppTheme);
     requestWindowFeature(Window.FEATURE_NO_TITLE);
     activity = a;
+    this.dir = dir;
+    boolean systemDark = (a.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    dark = a.getPreferences(0).getBoolean("dark", systemDark);
+    paperColor = Color.parseColor(dark ? "#101B2B" : "#F3F7FC");
+    panelColor = Color.parseColor(dark ? "#20364D" : "#EAF1FA");
+    cardColor = Color.parseColor(dark ? "#1B2D44" : "#FFFFFF");
+    softColor = Color.parseColor(dark ? "#365678" : "#DFEBF8");
+    accentColor = Color.parseColor(dark ? "#8EC5FF" : "#2167B1");
+    accentInk = Color.parseColor(dark ? "#10243C" : "#FFFFFF");
+    inkColor = Color.parseColor(dark ? "#F1F6FC" : "#17334F");
+    borderColor = Color.parseColor(dark ? "#456584" : "#B8CBE0");
     files = ScanModel.images(dir);
     saved = callback;
     pages = new LayoutSpec[files.length];
@@ -44,19 +60,46 @@ public final class LayoutDialog extends Dialog {
     catch(Exception e){invalid();}
   }
 
+  private android.graphics.drawable.GradientDrawable pill(int fill, int stroke, int radiusDp) {
+    android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+    d.setColor(fill);
+    if (stroke != 0) d.setStroke(dp(1), stroke);
+    d.setCornerRadius(dp(radiusDp));
+    return d;
+  }
+
   private TextView label(String text) {
     TextView v = new TextView(activity);
     v.setText(I18n.t(text));
+    v.setTextColor(inkColor);
     v.setPadding(8, 8, 8, 4);
     return v;
   }
 
   private Button button(String title, Runnable action) {
+    return button(title, false, action);
+  }
+
+  private Button button(String title, boolean primary, Runnable action) {
     Button b = new Button(activity);
     b.setText(I18n.t(title));
     b.setAllCaps(false);
+    b.setTextColor(primary ? accentInk : inkColor);
+    b.setBackground(pill(primary ? accentColor : softColor, 0, 12));
+    b.setPadding(dp(10), dp(6), dp(10), dp(6));
     b.setOnClickListener(v -> action.run());
     return b;
+  }
+
+  private void styleEditorTab(Button b, boolean active) {
+    android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+    d.setColor(active ? panelColor : paperColor);
+    d.setStroke(dp(1), borderColor);
+    d.setCornerRadii(new float[] {dp(10), dp(10), dp(10), dp(10), 0, 0, 0, 0});
+    b.setBackground(d);
+    b.setTextColor(inkColor);
+    b.setSelected(active);
+    b.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
   }
 
   private Spinner select(String[] items) {
@@ -73,6 +116,7 @@ public final class LayoutDialog extends Dialog {
     getWindow().setTitle(I18n.t("Preparar salida"));
     requestSafeWindow();
     LinearLayout body = column();
+    body.setBackgroundColor(paperColor);
     body.setPadding(dp(12), dp(8), dp(12), dp(8));
     setContentView(body);
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(body,(view,insets)->{
@@ -80,10 +124,21 @@ public final class LayoutDialog extends Dialog {
       view.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;
     });
     LinearLayout nav = new LinearLayout(activity);
-    nav.addView(button("‹", () -> change(-1)), new LinearLayout.LayoutParams(0, dp(48), 1));
+    LinearLayout.LayoutParams navBtnLp = new LinearLayout.LayoutParams(0, dp(44), 1);
+    navBtnLp.setMargins(dp(3), 0, dp(3), dp(6));
+    nav.addView(button("‹", () -> change(-1)), navBtnLp);
     number = label(""); number.setGravity(Gravity.CENTER);
-    nav.addView(number, new LinearLayout.LayoutParams(0, dp(48), 1));
-    nav.addView(button("›", () -> change(1)), new LinearLayout.LayoutParams(0, dp(48), 1));
+    nav.addView(number, new LinearLayout.LayoutParams(0, dp(44), 1));
+    nav.addView(button("›", () -> change(1)), navBtnLp);
+    moveLeftBtn = button("←", () -> movePage(-1));
+    moveRightBtn = button("→", () -> movePage(1));
+    removePageBtn = button("Quitar", this::confirmRemoveCurrentPage);
+    removePageBtn.setSingleLine(true);
+    removePageBtn.setTextSize(11);
+    removePageBtn.setPadding(dp(4), dp(4), dp(4), dp(4));
+    nav.addView(moveLeftBtn, navBtnLp);
+    nav.addView(moveRightBtn, navBtnLp);
+    nav.addView(removePageBtn, navBtnLp);
     body.addView(nav);
     LinearLayout workspace = new LinearLayout(activity);
     boolean wide = activity.getResources().getConfiguration().screenWidthDp >= 600;
@@ -92,9 +147,22 @@ public final class LayoutDialog extends Dialog {
     preview = new Preview();
     workspace.addView(preview, wide ? new LinearLayout.LayoutParams(0,-1,1) : new LinearLayout.LayoutParams(-1,0,1));
     LinearLayout controls = column();
+    controls.setPadding(dp(6), dp(6), dp(6), dp(6));
     workspace.addView(controls, wide ? new LinearLayout.LayoutParams(dp(340),-1) : new LinearLayout.LayoutParams(-1,-2));
-    LinearLayout tabs = new LinearLayout(activity); controls.addView(tabs);
-    ViewFlipper categories = new ViewFlipper(activity); controls.addView(categories);
+    LinearLayout tabs = new LinearLayout(activity);
+    tabs.setOutlineProvider(null);
+    tabs.setTranslationZ(dp(1));
+    controls.addView(tabs);
+    ViewFlipper categories = new ViewFlipper(activity);
+    android.graphics.drawable.GradientDrawable catBg = new android.graphics.drawable.GradientDrawable();
+    catBg.setColor(panelColor);
+    catBg.setStroke(dp(1), borderColor);
+    catBg.setCornerRadii(new float[] {0, 0, 0, 0, dp(10), dp(10), dp(10), dp(10)});
+    categories.setBackground(catBg);
+    categories.setPadding(dp(10), dp(8), dp(10), dp(8));
+    LinearLayout.LayoutParams catLp = new LinearLayout.LayoutParams(-1, -2);
+    catLp.topMargin = -dp(1);
+    controls.addView(categories, catLp);
     LinearLayout sheet = column(), image = column(), position = column(), export = column();
     for (LinearLayout pane : new LinearLayout[]{sheet,image,position,export}) categories.addView(pane);
     String[] titles = {"Hoja","Imagen","Posición","Salida"};
@@ -104,12 +172,12 @@ public final class LayoutDialog extends Dialog {
       tabButtons[i]=button(titles[i], () -> {
         try { readFields(); } catch(Exception e) { invalid(); return; }
         categories.setDisplayedChild(selected);
-        for(int j=0;j<4;j++) { tabButtons[j].setSelected(j==selected); tabButtons[j].setTypeface(null,j==selected?Typeface.BOLD:Typeface.NORMAL); }
+        for(int j=0;j<4;j++) styleEditorTab(tabButtons[j], j == selected);
       });
       tabButtons[i].setTextSize(12); tabButtons[i].setPadding(0,0,0,0);
-      tabs.addView(tabButtons[i],new LinearLayout.LayoutParams(0,dp(48),1));
+      styleEditorTab(tabButtons[i], i == 0);
+      tabs.addView(tabButtons[i],new LinearLayout.LayoutParams(0,dp(44),1));
     }
-    tabButtons[0].setSelected(true);tabButtons[0].setTypeface(null,Typeface.BOLD);
     sheet.addView(label("Formato de papel"));
     String[] formats = new String[PageFormats.NAMES.length + 1];
     System.arraycopy(PageFormats.NAMES, 0, formats, 0, PageFormats.NAMES.length);
@@ -119,9 +187,17 @@ public final class LayoutDialog extends Dialog {
     width = field(dimensions, "Ancho (mm)"); height = field(dimensions, "Alto (mm)");
     sheet.addView(dimensions);sheet.addView(button("Girar hoja 90°", this::rotateSheet));
     LinearLayout rotation = new LinearLayout(activity);
-    rotation.addView(button("↶ 90°", () -> rotateImage(-90)),new LinearLayout.LayoutParams(0,dp(48),1));
-    rotation.addView(button("↷ 90°", () -> rotateImage(90)),new LinearLayout.LayoutParams(0,dp(48),1));
-    image.addView(label("Girar imagen"));image.addView(rotation);
+    LinearLayout.LayoutParams rotLeft = new LinearLayout.LayoutParams(0, dp(40), 1);
+    rotLeft.setMargins(0, dp(4), dp(5), dp(6));
+    LinearLayout.LayoutParams rotRight = new LinearLayout.LayoutParams(0, dp(40), 1);
+    rotRight.setMargins(dp(5), dp(4), 0, dp(6));
+    rotation.addView(button("↶ 90°", () -> rotateImage(-90)), rotLeft);
+    rotation.addView(button("↷ 90°", () -> rotateImage(90)), rotRight);
+    image.addView(label("Girar imagen"));
+    image.addView(rotation);
+    LinearLayout.LayoutParams sheetRotLp = new LinearLayout.LayoutParams(-1, dp(40));
+    sheetRotLp.setMargins(0, dp(2), 0, dp(8));
+    image.addView(button("Girar hoja 90°", this::rotateSheet), sheetRotLp);
     zoom = slider(image,"Escala",390);
     x = slider(position,"Horizontal",200);y = slider(position,"Vertical",200);
     position.addView(button("Centrar", () -> { pages[index].x=pages[index].y=0;loadControls(); }));
@@ -133,11 +209,18 @@ public final class LayoutDialog extends Dialog {
       catch(Exception e){invalid();}
     }));
     LinearLayout footer = new LinearLayout(activity);
-    footer.addView(button("Cancelar",this::dismiss),new LinearLayout.LayoutParams(0,dp(48),1));
-    footer.addView(button("Guardar", () -> {
-      try {readFields();for(LayoutSpec spec:pages)spec.validate();saved.accept(pages);dismiss();}
-      catch(Exception e){invalid();}
-    }),new LinearLayout.LayoutParams(0,dp(48),1));
+    LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+    footLp.setMargins(dp(4), dp(8), dp(4), 0);
+    footer.addView(button("Cancelar", false, this::dismiss), footLp);
+    footer.addView(button("Guardar", true, () -> {
+      try {
+        readFields();
+        for (LayoutSpec spec : pages) spec.validate();
+        persistPageOrder();
+        saved.accept(pages);
+        dismiss();
+      } catch (Exception e) { invalid(); }
+    }), footLp);
     body.addView(footer);
     format.setOnItemSelectedListener(
         new AdapterView.OnItemSelectedListener() {
@@ -290,10 +373,90 @@ public final class LayoutDialog extends Dialog {
     }
   }
 
+  // Permite reordenar páginas o quitar una captura accidental sin perder el resto.
+  private void movePage(int delta) {
+    int target = index + delta;
+    if (target < 0 || target >= pages.length) return;
+    try {
+      readFields();
+      File tmpFile = files[index];
+      files[index] = files[target];
+      files[target] = tmpFile;
+      LayoutSpec tmpSpec = pages[index];
+      pages[index] = pages[target];
+      pages[target] = tmpSpec;
+      index = target;
+      loadPage();
+    } catch (Exception e) {
+      invalid();
+    }
+  }
+
+  private void confirmRemoveCurrentPage() {
+    if (pages.length <= 1) return;
+    if (skipDeleteWarning) {
+      removeCurrentPage();
+      return;
+    }
+    LinearLayout box = column();
+    box.setPadding(dp(20), dp(10), dp(20), dp(4));
+    box.addView(label("¿Seguro que quieres eliminar esta página? Tendrás que volver a escanearla si quieres recuperarla."));
+    CheckBox check = new CheckBox(activity);
+    check.setText(I18n.t("No volver a mostrar en este escaneo"));
+    check.setTextColor(inkColor);
+    box.addView(check);
+    new I18n.Builder(activity)
+        .setTitle("Eliminar")
+        .setView(box)
+        .setNegativeButton("Cancelar", null)
+        .setPositiveButton("Eliminar", (d, w) -> {
+          if (check.isChecked()) skipDeleteWarning = true;
+          removeCurrentPage();
+        })
+        .show();
+  }
+
+  private void removeCurrentPage() {
+    if (pages.length <= 1) return;
+    try { readFields(); } catch (Exception ignored) {}
+    File removed = files[index];
+    File[] nextFiles = new File[files.length - 1];
+    LayoutSpec[] nextPages = new LayoutSpec[pages.length - 1];
+    for (int i = 0, j = 0; i < files.length; i++) {
+      if (i == index) continue;
+      nextFiles[j] = files[i];
+      nextPages[j] = pages[i];
+      j++;
+    }
+    files = nextFiles;
+    pages = nextPages;
+    if (removed != null && removed.exists()) removed.delete();
+    if (index >= pages.length) index = pages.length - 1;
+    loadPage();
+  }
+
+  private void persistPageOrder() {
+    File imagesDir = new File(dir, "imagenes");
+    if (!imagesDir.isDirectory()) return;
+    File[] temps = new File[files.length];
+    for (int i = 0; i < files.length; i++) {
+      File tmp = new File(imagesDir, String.format(java.util.Locale.ROOT, "tmp-%03d.jpg", i + 1));
+      if (files[i].renameTo(tmp)) temps[i] = tmp;
+      else temps[i] = files[i];
+    }
+    for (int i = 0; i < temps.length; i++) {
+      File dest = new File(imagesDir, String.format(java.util.Locale.ROOT, "pagina-%03d.jpg", i + 1));
+      if (temps[i].renameTo(dest)) files[i] = dest;
+    }
+  }
+
   private void loadControls() {
     loading = true;
     LayoutSpec s = pages[index];
     number.setText((index + 1) + " / " + pages.length);
+    if (moveLeftBtn != null) moveLeftBtn.setVisibility(pages.length > 1 ? View.VISIBLE : View.GONE);
+    if (moveRightBtn != null) moveRightBtn.setVisibility(pages.length > 1 ? View.VISIBLE : View.GONE);
+    if (removePageBtn != null) removePageBtn.setVisibility(pages.length > 1 ? View.VISIBLE : View.GONE);
     width.setText(String.format(java.util.Locale.ROOT, "%.2f", s.width * 25.4 / 72));
     height.setText(String.format(java.util.Locale.ROOT, "%.2f", s.height * 25.4 / 72));
     pw.setText("" + s.pixelsWide);

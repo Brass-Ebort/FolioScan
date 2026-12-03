@@ -92,6 +92,71 @@ class UiTest(unittest.TestCase):
             self.assertTrue(reopened.settings.value("dark", False, type=bool))
             reopened.close()
 
+    def test_tutorial_and_modular_tool_registry(self):
+        from v3 import WindowV3
+        from tools_registry import ToolRegistry
+        from modules_dialog import ModulesDialog
+        with tempfile.TemporaryDirectory() as temp:
+            mods = Path(temp) / "Modulos"
+            sample = Path(temp) / "sample_addon.py"
+            sample.write_text(
+                "from tools_registry import ToolSpec\n"
+                "MODULE_NAME = 'Módulo ejemplo'\n"
+                "MODULE_VERSION = 'b0.1'\n"
+                "def register(reg):\n"
+                "    reg.register(ToolSpec('sample', 'Demo módulo', 'pdf', 1, 'PDF (*.pdf)', 'out.pdf', False, True, lambda p, t, f, cb: t))\n",
+                encoding="utf-8",
+            )
+            reg = ToolRegistry(mods)
+            entry = reg.add_module(sample)
+            self.assertEqual(entry.name, "Módulo ejemplo")
+            self.assertEqual(entry.version, "b0.1")
+            self.assertEqual(len(reg.tools), 5)
+            reg.set_enabled(entry.filename, False)
+            self.assertEqual(len(reg.tools), 4)
+            reg.set_enabled(entry.filename, True)
+            self.assertEqual(len(reg.tools), 5)
+            reg.remove_module(entry.filename)
+            self.assertEqual(len(reg.tools), 4)
+
+            window = WindowV3(data_root=Path(temp))
+            window.show()
+            self.app.processEvents()
+            dialog = ModulesDialog(window, window.tool_registry, window.settings)
+            self.assertEqual(dialog.table.columnCount(), 4)
+            self.assertFalse(dialog.btn_remove.isEnabled())
+            dialog.close()
+
+            window.start_tutorial("scanner")
+            self.app.processEvents()
+            self.assertIsNotNone(window._tutorial_overlay)
+            self.assertEqual(window._tutorial_overlay.step_label.text(), "1 / 5")
+            window._tutorial_overlay.next_step()
+            self.assertEqual(window._tutorial_overlay.step_label.text(), "2 / 5")
+            window._tutorial_overlay.finish()
+            self.app.processEvents()
+            self.assertTrue(window.settings.value("tutorialSeen", False, type=bool))
+            window.start_tutorial("advanced")
+            self.app.processEvents()
+            self.assertEqual(window._tutorial_overlay.step_label.text(), "1 / 3")
+            window._tutorial_overlay.finish()
+            window.start_tutorial("layout")
+            self.app.processEvents()
+            self.assertEqual(window._tutorial_overlay.step_label.text(), "1 / 3")
+            window._tutorial_overlay.finish()
+            window.settings.setValue("iaSlopMessages", False)
+            window.apply_ia_slop_visibility()
+            self.assertFalse(window.hero_label.isVisible())
+            window.settings.setValue("tabOrder", "pdf,scanner")
+            window.apply_tab_order()
+            self.assertEqual(window.tabs.widget(0), window._pdf_page)
+            window.start_tutorial("pdf")
+            self.app.processEvents()
+            self.assertEqual(window.tabs.currentWidget(), window._pdf_page)
+            self.assertEqual(window._tutorial_overlay.step_label.text(), "1 / 3")
+            window._tutorial_overlay.finish()
+            window.close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
